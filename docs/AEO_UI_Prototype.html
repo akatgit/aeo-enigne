@@ -1,0 +1,531 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AEO Content Enrichment Engine — Interactive Prototype</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/dist/tabler-icons.min.css">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #f8f7f4; --surface: #ffffff; --surface-dim: #f1efe8;
+  --text: #1a1a1a; --text-2: #666; --text-3: #999;
+  --border: #e0ddd6; --border-s: #ccc9c0;
+  --accent: #2563eb; --accent-bg: #eff5ff; --accent-t: #1d4ed8;
+  --danger: #dc2626; --danger-bg: #fef2f2; --danger-t: #b91c1c;
+  --success: #16a34a; --success-bg: #f0fdf4; --success-t: #15803d;
+  --warn: #d97706; --warn-bg: #fffbeb; --warn-t: #b45309;
+  --teal: #0d9488; --teal-bg: #e6f7f4; --teal-t: #0f766e;
+  --purple: #7c3aed; --purple-bg: #f0ecfe; --purple-t: #6d28d9;
+  --radius: 8px; --radius-lg: 12px;
+  --font: 'Inter', -apple-system, sans-serif;
+  --mono: 'JetBrains Mono', monospace;
+}
+@media(prefers-color-scheme:dark){:root{
+  --bg:#18181b;--surface:#27272a;--surface-dim:#1f1f23;
+  --text:#f4f4f5;--text-2:#a1a1aa;--text-3:#71717a;
+  --border:#3f3f46;--border-s:#52525b;
+  --accent:#60a5fa;--accent-bg:#1e293b;--accent-t:#93c5fd;
+  --danger:#f87171;--danger-bg:#3b1515;--danger-t:#fca5a5;
+  --success:#4ade80;--success-bg:#052e16;--success-t:#86efac;
+  --warn:#fbbf24;--warn-bg:#422006;--warn-t:#fcd34d;
+  --teal:#5eead4;--teal-bg:#0a2e2b;--teal-t:#99f6e4;
+  --purple:#a78bfa;--purple-bg:#2e1065;--purple-t:#c4b5fd;
+}}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:var(--font);background:var(--bg);color:var(--text);font-size:14px;line-height:1.5}
+button{font-family:inherit;cursor:pointer}
+textarea,input[type=text]{font-family:inherit;font-size:13px;padding:8px 12px;border:0.5px solid var(--border);border-radius:var(--radius);background:var(--surface);color:var(--text);outline:none;width:100%}
+textarea:focus,input:focus{border-color:var(--accent)}
+textarea{resize:vertical;min-height:80px}
+
+.app{max-width:960px;margin:0 auto;padding:16px}
+.nav{display:flex;align-items:center;justify-content:space-between;padding:10px 16px;background:var(--surface);border:0.5px solid var(--border);border-radius:var(--radius-lg);margin-bottom:16px}
+.nav-logo{font-size:15px;font-weight:600;color:var(--text);display:flex;align-items:center;gap:8px}
+.nav-logo i{font-size:20px;color:var(--accent)}
+.nav-tabs{display:flex;gap:2px;background:var(--surface-dim);border-radius:var(--radius);padding:3px}
+.nav-tab{padding:6px 16px;border-radius:6px;font-size:12px;font-weight:500;color:var(--text-2);background:none;border:none;display:flex;align-items:center;gap:6px;transition:all .15s}
+.nav-tab:hover{color:var(--text)}
+.nav-tab.active{background:var(--surface);color:var(--text);box-shadow:0 1px 2px rgba(0,0,0,.06)}
+.nav-tab i{font-size:15px}
+.nav-tab.disabled{opacity:.4;pointer-events:none}
+.nav-user{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text-2)}
+.avatar{width:28px;height:28px;border-radius:50%;background:var(--accent-bg);color:var(--accent-t);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:600}
+
+.screen{display:none;background:var(--surface);border:0.5px solid var(--border);border-radius:var(--radius-lg);overflow:hidden}
+.screen.active{display:block}
+.screen-header{padding:12px 20px;border-bottom:0.5px solid var(--border);display:flex;align-items:center;justify-content:space-between}
+.screen-title{font-size:14px;font-weight:500;color:var(--text)}
+.product-badge{font-size:12px;color:var(--accent-t);background:var(--accent-bg);padding:3px 12px;border-radius:12px}
+
+.s1-body{padding:20px}
+.search-row{display:flex;gap:8px;margin-bottom:20px}
+.search-row input{flex:1}
+.btn-sync{background:var(--surface);border:0.5px solid var(--border-s);border-radius:var(--radius);padding:8px 14px;font-size:12px;color:var(--text-2);display:flex;align-items:center;gap:5px;white-space:nowrap}
+.btn-sync:hover{background:var(--surface-dim)}
+.input-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px}
+.input-card{border:0.5px solid var(--border);border-radius:var(--radius);padding:14px}
+.input-card.full{grid-column:1/-1}
+.input-label{font-size:12px;font-weight:500;color:var(--text-2);margin-bottom:4px;display:flex;align-items:center;gap:5px}
+.input-label i{font-size:14px}
+.input-hint{font-size:11px;color:var(--text-3);margin-bottom:8px}
+.node-badge{display:inline-flex;align-items:center;gap:4px;font-size:10px;padding:2px 8px;border-radius:10px;margin-top:8px}
+.badge-teal{background:var(--teal-bg);color:var(--teal-t)}
+.badge-purple{background:var(--purple-bg);color:var(--purple-t)}
+.gen-row{display:flex;justify-content:space-between;align-items:center;margin-top:20px}
+.gen-hint{font-size:11px;color:var(--text-3);display:flex;align-items:center;gap:5px}
+.btn-gen{background:var(--accent);color:#fff;border:none;border-radius:var(--radius);padding:10px 22px;font-size:13px;font-weight:500;display:flex;align-items:center;gap:7px;transition:all .15s}
+.btn-gen:hover{opacity:.9;transform:scale(.98)}
+.loading-bar{display:none;margin-top:16px}
+.loading-bar.show{display:block}
+.progress-track{height:4px;background:var(--surface-dim);border-radius:2px;overflow:hidden;margin-bottom:8px}
+.progress-fill{height:100%;background:var(--accent);border-radius:2px;transition:width .5s ease}
+.loading-step{font-size:12px;color:var(--accent-t);display:flex;align-items:center;gap:6px}
+.loading-step i{animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+.wb-body{display:grid;grid-template-columns:58% 42%}
+.wb-left{border-right:0.5px solid var(--border);padding:16px;overflow:auto;max-height:500px}
+.wb-right{padding:16px;display:flex;flex-direction:column;gap:12px;overflow:auto;max-height:500px}
+.code-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+.code-label{font-size:12px;font-weight:500;color:var(--text-2);display:flex;align-items:center;gap:5px}
+.code-badge{font-size:10px;padding:2px 10px;border-radius:10px;background:var(--success-bg);color:var(--success-t)}
+.code-block{background:var(--surface-dim);border:0.5px solid var(--border);border-radius:var(--radius);padding:12px;font-family:var(--mono);font-size:11px;line-height:1.7;white-space:pre;overflow-x:auto}
+.ln{color:var(--text-3);display:inline-block;width:22px;text-align:right;margin-right:10px;user-select:none}
+.jk{color:var(--accent-t)}.jv{color:var(--success-t)}.jc{color:var(--text-3);font-style:italic}
+
+.insight-card{border:0.5px solid var(--border);border-radius:var(--radius);padding:12px}
+.card-title{font-size:12px;font-weight:500;color:var(--text);margin-bottom:10px;display:flex;align-items:center;gap:6px}
+.card-title i{font-size:15px}
+.gap-item{display:flex;align-items:flex-start;gap:8px;margin-bottom:8px}
+.gap-sev{font-size:10px;padding:2px 8px;border-radius:8px;flex-shrink:0;font-weight:500;margin-top:1px}
+.sev-crit{background:var(--danger-bg);color:var(--danger-t)}
+.sev-mod{background:var(--warn-bg);color:var(--warn-t)}
+.sev-nice{background:var(--surface-dim);color:var(--text-3)}
+.gap-text{font-size:12px;color:var(--text-2);line-height:1.4}
+.sizing-pill{display:inline-flex;align-items:center;gap:5px;font-size:12px;padding:5px 12px;border-radius:var(--radius);background:var(--accent-bg);color:var(--accent-t);margin-bottom:8px}
+.metric-row{display:flex;gap:8px;margin-bottom:8px}
+.metric{flex:1;background:var(--surface-dim);border-radius:6px;padding:8px;text-align:center}
+.metric-val{font-size:18px;font-weight:500;color:var(--text)}
+.metric-lbl{font-size:10px;color:var(--text-3)}
+.ctx-line{font-size:12px;color:var(--text-2)}
+.tag-cloud{display:flex;flex-wrap:wrap;gap:6px}
+.tag-pill{font-size:11px;padding:4px 10px;border-radius:12px;border:0.5px solid var(--border);background:var(--surface-dim);color:var(--text)}
+.tag-conf{font-size:9px;color:var(--text-3);margin-left:3px}
+
+.screen-footer{border-top:0.5px solid var(--border);padding:12px 20px;display:flex;justify-content:space-between;align-items:center}
+.footer-left{font-size:11px;color:var(--text-3);display:flex;align-items:center;gap:5px}
+.footer-right{display:flex;gap:8px}
+.btn-outline{background:none;border:0.5px solid var(--border-s);border-radius:var(--radius);padding:8px 16px;font-size:12px;color:var(--text-2);display:flex;align-items:center;gap:5px}
+.btn-outline:hover{background:var(--surface-dim)}
+.btn-primary{background:var(--accent);color:#fff;border:none;border-radius:var(--radius);padding:8px 16px;font-size:12px;font-weight:500;display:flex;align-items:center;gap:5px}
+.btn-primary:hover{opacity:.9}
+.btn-success{background:var(--success);color:#fff;border:none;border-radius:var(--radius);padding:8px 16px;font-size:12px;font-weight:500;display:flex;align-items:center;gap:5px}
+.btn-success:hover{opacity:.9}
+.btn-danger-o{background:none;border:0.5px solid var(--danger);border-radius:var(--radius);padding:8px 16px;font-size:12px;color:var(--danger-t);display:flex;align-items:center;gap:5px}
+.btn-danger-o:hover{background:var(--danger-bg)}
+
+.status-banner{display:flex;align-items:center;gap:12px;padding:14px 18px;border-radius:var(--radius);margin-bottom:4px}
+.status-banner.flagged{background:var(--danger-bg);border:0.5px solid var(--danger)}
+.status-banner.passed{background:var(--success-bg);border:0.5px solid var(--success)}
+.status-icon{font-size:22px}
+.flagged .status-icon{color:var(--danger-t)}
+.passed .status-icon{color:var(--success-t)}
+.status-info{flex:1}
+.status-title{font-size:13px;font-weight:500}
+.flagged .status-title{color:var(--danger-t)}
+.passed .status-title{color:var(--success-t)}
+.status-sub{font-size:11px;color:var(--text-2)}
+.status-badge{font-size:11px;padding:4px 12px;border-radius:10px;font-weight:500}
+.flagged .status-badge{background:var(--danger);color:#fff}
+.passed .status-badge{background:var(--success);color:#fff}
+
+.cr-body{padding:16px;display:flex;flex-direction:column;gap:14px}
+.viol-table{width:100%;border-collapse:collapse;font-size:12px}
+.viol-table th{text-align:left;padding:8px 10px;color:var(--text-3);font-weight:500;font-size:10px;text-transform:uppercase;letter-spacing:.4px;border-bottom:0.5px solid var(--border)}
+.viol-table td{padding:10px;border-bottom:0.5px solid var(--border);vertical-align:top}
+.viol-rule{font-family:var(--mono);font-size:10px;color:var(--text-3)}
+.viol-fix{color:var(--accent-t);cursor:pointer;font-size:12px;display:flex;align-items:center;gap:4px;background:none;border:none;font-family:inherit}
+.viol-fix:hover{text-decoration:underline}
+.viol-resolved{color:var(--success-t);font-size:11px;display:flex;align-items:center;gap:4px}
+.override-card{background:var(--surface-dim);border:0.5px solid var(--border);border-radius:var(--radius);padding:14px;display:none}
+.override-card.show{display:block}
+.override-header{font-size:12px;font-weight:500;color:var(--text);margin-bottom:10px;display:flex;align-items:center;gap:5px}
+.override-header i{font-size:14px}
+.diff-row{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px}
+.diff-box{border-radius:var(--radius);padding:10px;font-size:12px;line-height:1.5}
+.diff-old{background:var(--danger-bg);color:var(--danger-t);border:0.5px solid var(--danger)}
+.diff-new{background:var(--success-bg);border:0.5px solid var(--success)}
+.diff-label{font-size:10px;font-weight:500;text-transform:uppercase;margin-bottom:6px}
+.diff-old .diff-label{color:var(--danger-t)}
+.diff-new .diff-label{color:var(--success-t)}
+.diff-new textarea{width:100%;border:none;background:transparent;color:var(--success-t);font-size:12px;font-family:inherit;outline:none;resize:vertical;min-height:44px;line-height:1.5}
+.memory-note{font-size:11px;color:var(--accent-t);background:var(--accent-bg);padding:8px 12px;border-radius:6px;display:flex;align-items:center;gap:6px}
+.memory-note i{font-size:14px}
+.override-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:10px}
+.btn-sm{padding:6px 12px;font-size:11px;border-radius:6px;display:flex;align-items:center;gap:4px}
+.btn-sm-outline{background:none;border:0.5px solid var(--border-s);color:var(--text-2);cursor:pointer;font-family:inherit}
+.btn-sm-primary{background:var(--accent);color:#fff;border:none;cursor:pointer;font-family:inherit;font-weight:500}
+.retry-badge{font-size:10px;color:var(--text-3);background:var(--surface-dim);padding:3px 10px;border-radius:8px;display:flex;align-items:center;gap:4px}
+.toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:var(--success);color:#fff;padding:12px 24px;border-radius:var(--radius);font-size:13px;font-weight:500;display:none;align-items:center;gap:8px;z-index:100;box-shadow:0 4px 12px rgba(0,0,0,.15)}
+.toast.show{display:flex}
+.section-label{font-size:12px;font-weight:500;color:var(--text-2);margin-bottom:8px;display:flex;align-items:center;gap:5px}
+.section-label i{font-size:14px}
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="nav">
+    <div class="nav-logo"><i class="ti ti-box"></i> AEO engine</div>
+    <div class="nav-tabs">
+      <button class="nav-tab active" data-screen="s1"><i class="ti ti-upload"></i> Ingest</button>
+      <button class="nav-tab disabled" data-screen="s2" id="tab-wb"><i class="ti ti-columns"></i> Workbench</button>
+      <button class="nav-tab disabled" data-screen="s3" id="tab-cr"><i class="ti ti-shield-check"></i> Control room</button>
+    </div>
+    <div class="nav-user"><div class="avatar">MR</div> Merchandiser</div>
+  </nav>
+
+  <!-- ═══ SCREEN 1: INGESTION CONSOLE ═══ -->
+  <div class="screen active" id="s1">
+    <div class="screen-header">
+      <span class="screen-title"><i class="ti ti-upload" style="font-size:16px;vertical-align:-2px;margin-right:4px"></i> Ingestion console</span>
+    </div>
+    <div class="s1-body">
+      <div class="search-row">
+        <input type="text" id="product-search" placeholder="Search by product ID or URL (e.g. ALP-JKT-001)">
+        <button class="btn-sync" onclick="loadSampleData()"><i class="ti ti-refresh" style="font-size:14px"></i> Quick sync</button>
+      </div>
+      <div class="input-grid">
+        <div class="input-card">
+          <div class="input-label"><i class="ti ti-code"></i> HTML meta tags / SEO keywords</div>
+          <div class="input-hint">Paste current title, meta description, OG tags</div>
+          <textarea id="in-meta" rows="4" placeholder="<title>...</title>&#10;<meta name=&quot;description&quot; ...>"></textarea>
+          <span class="node-badge badge-teal">Feeds: SEO migrator</span>
+        </div>
+        <div class="input-card">
+          <div class="input-label"><i class="ti ti-palette"></i> Design copy / lookbook</div>
+          <div class="input-hint">Paste creative briefs, campaign copy, mood notes</div>
+          <textarea id="in-design" rows="4" placeholder="Campaign mood, styling notes, silhouette descriptions..."></textarea>
+          <span class="node-badge badge-purple">Feeds: Multi-modal tagger</span>
+        </div>
+        <div class="input-card full">
+          <div class="input-label"><i class="ti ti-file-text"></i> Product description</div>
+          <div class="input-hint">Original product description and image alt-text</div>
+          <textarea id="in-desc" rows="3" placeholder="The Alpine Trail Jacket is built for the elements..."></textarea>
+          <span class="node-badge badge-teal">Feeds: Gap finder + tagger</span>
+        </div>
+        <div class="input-card full">
+          <div class="input-label"><i class="ti ti-message-dots"></i> Customer review feed</div>
+          <div class="input-hint">Paste raw reviews — all reviews, unfiltered</div>
+          <textarea id="in-reviews" rows="4" placeholder="Review 1 (5 stars, verified): Been wearing this jacket..."></textarea>
+          <span class="node-badge badge-teal">Feeds: Review synthesizer</span>
+        </div>
+      </div>
+      <div class="gen-row">
+        <div class="gen-hint"><i class="ti ti-info-circle" style="font-size:14px"></i> Pipeline: 4 nodes + guardrails, ~15-30s</div>
+        <button class="btn-gen" onclick="runPipeline()"><i class="ti ti-sparkles" style="font-size:16px"></i> Generate semantic blueprint</button>
+      </div>
+      <div class="loading-bar" id="loading-bar">
+        <div class="progress-track"><div class="progress-fill" id="progress-fill" style="width:0%"></div></div>
+        <div class="loading-step" id="loading-step"><i class="ti ti-loader-2" style="font-size:14px"></i> <span id="step-text">Initializing pipeline...</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══ SCREEN 2: WORKBENCH ═══ -->
+  <div class="screen" id="s2">
+    <div class="screen-header">
+      <span class="screen-title"><i class="ti ti-columns" style="font-size:16px;vertical-align:-2px;margin-right:4px"></i> Merchandiser workbench</span>
+      <span class="product-badge">ALP-JKT-001 · Alpine Trail Jacket</span>
+    </div>
+    <div class="wb-body">
+      <div class="wb-left">
+        <div class="code-head">
+          <span class="code-label"><i class="ti ti-braces" style="font-size:14px"></i> Generated JSON-LD</span>
+          <span class="code-badge">v1.0 · 14 properties</span>
+        </div>
+        <div class="code-block"><span class="ln"> 1</span>{
+<span class="ln"> 2</span>  <span class="jk">"@context"</span>: <span class="jv">"https://schema.org"</span>,
+<span class="ln"> 3</span>  <span class="jk">"@type"</span>: <span class="jv">"Product"</span>,
+<span class="ln"> 4</span>  <span class="jk">"name"</span>: <span class="jv">"Alpine Trail Waterproof Jacket"</span>,
+<span class="ln"> 5</span>  <span class="jk">"description"</span>: <span class="jv">"Lightweight 3-layer recycled</span>
+<span class="ln"> 6</span>    <span class="jv">polyester shell with DWR coating..."</span>,
+<span class="ln"> 7</span>  <span class="jk">"brand"</span>: { <span class="jk">"@type"</span>: <span class="jv">"Brand"</span>, <span class="jk">"name"</span>: <span class="jv">"TrailCo"</span> },
+<span class="ln"> 8</span>  <span class="jk">"material"</span>: <span class="jv">"Recycled polyester with DWR"</span>,
+<span class="ln"> 9</span>  <span class="jk">"color"</span>: <span class="jv">"Forest Green"</span>,
+<span class="ln">10</span>  <span class="jk">"additionalProperty"</span>: [
+<span class="ln">11</span>    {
+<span class="ln">12</span>      <span class="jk">"name"</span>: <span class="jv">"weatherSuitability"</span>,
+<span class="ln">13</span>      <span class="jk">"value"</span>: [<span class="jv">"rain"</span>, <span class="jv">"snow"</span>, <span class="jv">"wind"</span>]
+<span class="ln">14</span>    },
+<span class="ln">15</span>    {
+<span class="ln">16</span>      <span class="jk">"name"</span>: <span class="jv">"occasionContext"</span>,
+<span class="ln">17</span>      <span class="jk">"value"</span>: [<span class="jv">"hiking"</span>, <span class="jv">"commuting"</span>, <span class="jv">"travel"</span>]
+<span class="ln">18</span>    },
+<span class="ln">19</span>    {
+<span class="ln">20</span>      <span class="jk">"name"</span>: <span class="jv">"sizingGuidance"</span>,
+<span class="ln">21</span>      <span class="jk">"value"</span>: <span class="jv">"Runs 0.5 sizes large"</span>,
+<span class="ln">22</span>      <span class="jk">"description"</span>: <span class="jv">"Based on 10 reviews"</span>
+<span class="ln">23</span>    },
+<span class="ln">24</span>    {
+<span class="ln">25</span>      <span class="jk">"name"</span>: <span class="jv">"aestheticTags"</span>,
+<span class="ln">26</span>      <span class="jk">"value"</span>: [<span class="jv">"minimalist"</span>, <span class="jv">"technical"</span>]
+<span class="ln">27</span>    },
+<span class="ln">28</span>    {
+<span class="ln">29</span>      <span class="jk">"name"</span>: <span class="jv">"customerComfortScore"</span>,
+<span class="ln">30</span>      <span class="jk">"value"</span>: 4.4
+<span class="ln">31</span>    }
+<span class="ln">32</span>  ],
+<span class="ln">33</span>  <span class="jk">"review"</span>: {
+<span class="ln">34</span>    <span class="jk">"ratingValue"</span>: 4.3,
+<span class="ln">35</span>    <span class="jk">"reviewCount"</span>: 10
+<span class="ln">36</span>  }
+<span class="ln">37</span>}</div>
+      </div>
+      <div class="wb-right">
+        <div class="insight-card">
+          <div class="card-title"><i class="ti ti-alert-triangle" style="color:var(--warn)"></i> Semantic gaps <span style="font-weight:400;color:var(--text-3)">(3 found)</span></div>
+          <div class="gap-item"><span class="gap-sev sev-crit">critical</span><span class="gap-text">Missing care instructions — AI searchers asking "how to wash" won't find this</span></div>
+          <div class="gap-item"><span class="gap-sev sev-mod">moderate</span><span class="gap-text">No body type / fit guidance beyond sizing direction</span></div>
+          <div class="gap-item"><span class="gap-sev sev-nice">nice to have</span><span class="gap-text">No price-value positioning for comparison queries</span></div>
+        </div>
+        <div class="insight-card">
+          <div class="card-title"><i class="ti ti-chart-bar" style="color:var(--accent)"></i> Review insights <span style="font-weight:400;color:var(--text-3)">(10 reviews)</span></div>
+          <div class="sizing-pill"><i class="ti ti-ruler-2" style="font-size:14px"></i> Runs 0.5 sizes large · 4 citations · high confidence</div>
+          <div class="metric-row">
+            <div class="metric"><div class="metric-val">4.4</div><div class="metric-lbl">Comfort</div></div>
+            <div class="metric"><div class="metric-val">80%</div><div class="metric-lbl">Positive</div></div>
+            <div class="metric"><div class="metric-val">10%</div><div class="metric-lbl">Negative</div></div>
+          </div>
+          <div class="ctx-line"><strong>Wear contexts:</strong> hiking, commuting, travel, daily wear, bike commute</div>
+        </div>
+        <div class="insight-card">
+          <div class="card-title"><i class="ti ti-tags" style="color:var(--purple)"></i> Aesthetic tags</div>
+          <div class="tag-cloud">
+            <span class="tag-pill">minimalist <span class="tag-conf">92%</span></span>
+            <span class="tag-pill">technical <span class="tag-conf">88%</span></span>
+            <span class="tag-pill">modern classic <span class="tag-conf">76%</span></span>
+            <span class="tag-pill">streamlined <span class="tag-conf">71%</span></span>
+            <span class="tag-pill">performance <span class="tag-conf">65%</span></span>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="screen-footer">
+      <div class="footer-left"><i class="ti ti-clock" style="font-size:14px"></i> Pipeline completed in 18.3s</div>
+      <div class="footer-right">
+        <button class="btn-outline"><i class="ti ti-download" style="font-size:14px"></i> Export JSON-LD</button>
+        <button class="btn-primary" onclick="goTo('s3')"><i class="ti ti-shield-check" style="font-size:14px"></i> Proceed to review</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══ SCREEN 3: CONTROL ROOM ═══ -->
+  <div class="screen" id="s3">
+    <div class="screen-header">
+      <span class="screen-title"><i class="ti ti-shield-check" style="font-size:16px;vertical-align:-2px;margin-right:4px"></i> Control room</span>
+      <span class="retry-badge"><i class="ti ti-refresh" style="font-size:12px"></i> Self-correct: 1 retry used</span>
+    </div>
+    <div class="cr-body">
+      <div class="status-banner flagged" id="status-banner">
+        <i class="ti ti-alert-circle status-icon"></i>
+        <div class="status-info">
+          <div class="status-title" id="status-title">Guardrail flagged — 2 violations detected</div>
+          <div class="status-sub" id="status-sub">1 critical, 1 moderate · Self-correct resolved 1, 1 remains</div>
+        </div>
+        <span class="status-badge" id="status-badge-text">Flagged</span>
+      </div>
+
+      <div>
+        <div class="section-label"><i class="ti ti-list-check"></i> Violation ledger</div>
+        <table class="viol-table">
+          <thead><tr><th>Line</th><th>Rule</th><th>Violation</th><th>Severity</th><th>Action</th></tr></thead>
+          <tbody>
+            <tr id="viol-row-1">
+              <td>5</td>
+              <td><span class="viol-rule">LC-002</span></td>
+              <td>Description contains superlative: "best waterproof jacket for all outdoor adventures"</td>
+              <td><span class="gap-sev sev-crit">critical</span></td>
+              <td><button class="viol-fix" onclick="openOverride(1)"><i class="ti ti-edit" style="font-size:13px"></i> Fix</button></td>
+            </tr>
+            <tr id="viol-row-2">
+              <td>22</td>
+              <td><span class="viol-rule">LC-009</span></td>
+              <td>Sizing guidance implies durability guarantee: "will hold up for years of daily wear"</td>
+              <td><span class="gap-sev sev-mod">moderate</span></td>
+              <td><button class="viol-fix" onclick="openOverride(2)"><i class="ti ti-edit" style="font-size:13px"></i> Fix</button></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="override-card" id="override-1">
+        <div class="override-header"><i class="ti ti-edit"></i> Override editor — line 5 (LC-002 superlative)</div>
+        <div class="diff-row">
+          <div class="diff-box diff-old">
+            <div class="diff-label">Original (flagged)</div>
+            "Best waterproof jacket for all your outdoor adventures"
+          </div>
+          <div class="diff-box diff-new">
+            <div class="diff-label">Corrected</div>
+            <textarea id="fix-1">Lightweight waterproof jacket rated 4.4/5 by 10+ customers for hiking, commuting, and travel</textarea>
+          </div>
+        </div>
+        <div class="memory-note"><i class="ti ti-brain"></i> This correction will be saved to the preference store and applied to future outerwear/jackets products</div>
+        <div class="override-actions">
+          <button class="btn-sm btn-sm-outline" onclick="cancelOverride(1)">Cancel</button>
+          <button class="btn-sm btn-sm-primary" onclick="applyFix(1)"><i class="ti ti-check" style="font-size:12px"></i> Apply fix</button>
+        </div>
+      </div>
+
+      <div class="override-card" id="override-2">
+        <div class="override-header"><i class="ti ti-edit"></i> Override editor — line 22 (LC-009 durability)</div>
+        <div class="diff-row">
+          <div class="diff-box diff-old">
+            <div class="diff-label">Original (flagged)</div>
+            "Runs 0.5 sizes large. Will hold up for years of daily wear."
+          </div>
+          <div class="diff-box diff-new">
+            <div class="diff-label">Corrected</div>
+            <textarea id="fix-2">Runs 0.5 sizes large. Customers report consistent performance over 3+ months of regular use.</textarea>
+          </div>
+        </div>
+        <div class="memory-note"><i class="ti ti-brain"></i> This correction will be saved to the preference store and applied to future outerwear/jackets products</div>
+        <div class="override-actions">
+          <button class="btn-sm btn-sm-outline" onclick="cancelOverride(2)">Cancel</button>
+          <button class="btn-sm btn-sm-primary" onclick="applyFix(2)"><i class="ti ti-check" style="font-size:12px"></i> Apply fix</button>
+        </div>
+      </div>
+    </div>
+    <div class="screen-footer">
+      <div class="footer-left"><i class="ti ti-clock" style="font-size:14px"></i> Run completed 12s ago · Pipeline took 18.3s</div>
+      <div class="footer-right">
+        <button class="btn-danger-o"><i class="ti ti-x" style="font-size:14px"></i> Reject</button>
+        <button class="btn-success" id="approve-btn" onclick="approveSchema()"><i class="ti ti-check" style="font-size:14px"></i> Approve and publish</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"><i class="ti ti-circle-check" style="font-size:16px"></i> <span id="toast-text">Schema approved and queued for storefront</span></div>
+
+<script>
+const tabs = document.querySelectorAll('.nav-tab');
+let fixedCount = 0;
+
+function goTo(screenId) {
+  document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+  document.getElementById(screenId).classList.add('active');
+  tabs.forEach(t => {
+    t.classList.remove('active');
+    if (t.dataset.screen === screenId) t.classList.add('active');
+  });
+}
+
+tabs.forEach(tab => {
+  tab.addEventListener('click', () => {
+    if (tab.classList.contains('disabled')) return;
+    goTo(tab.dataset.screen);
+  });
+});
+
+function loadSampleData() {
+  document.getElementById('in-meta').value = '<title>TrailCo Alpine Jacket - Waterproof Hiking Jacket</title>\n<meta name="description" content="Lightweight waterproof jacket for men. Perfect for hiking.">\n<meta name="keywords" content="waterproof jacket, hiking jacket, rain jacket">';
+  document.getElementById('in-design').value = 'Campaign: Fall \'24 Adventure Series. Shot at Mt. Rainier.\nMood: rugged minimalism meets technical performance.\nClean lines. No unnecessary bulk. Modern silhouette.';
+  document.getElementById('in-desc').value = 'The Alpine Trail Jacket is built for the elements. Made with our signature 3-layer recycled polyester shell with DWR coating. Features sealed seams, adjustable hood, zippered pockets. Weighs just 12 oz.';
+  document.getElementById('in-reviews').value = 'Review 1 (5 stars): Been wearing this for 3 months of PNW rain. Keeps me completely dry. Runs about half a size large. - Mike T.\n\nReview 2 (4 stars): Great jacket. Love the weight. Wore it hiking Mt. Hood, stayed dry 4 hours. Consider sizing down. - Sarah K.\n\nReview 3 (5 stars): Finally a rain jacket that doesn\'t look like a garbage bag. Wore it to work and got compliments. - James L.';
+  document.getElementById('product-search').value = 'ALP-JKT-001';
+}
+
+function runPipeline() {
+  const bar = document.getElementById('loading-bar');
+  const fill = document.getElementById('progress-fill');
+  const stepText = document.getElementById('step-text');
+  bar.classList.add('show');
+
+  const steps = [
+    { pct: '15%', text: 'Running SEO migrator...' },
+    { pct: '35%', text: 'Running review synthesizer...' },
+    { pct: '50%', text: 'Running multi-modal tagger...' },
+    { pct: '65%', text: 'Analyzing semantic gaps...' },
+    { pct: '80%', text: 'Synthesizing JSON-LD schema...' },
+    { pct: '92%', text: 'Running guardrail checks...' },
+    { pct: '100%', text: 'Complete — navigating to workbench...' },
+  ];
+
+  let i = 0;
+  const interval = setInterval(() => {
+    if (i < steps.length) {
+      fill.style.width = steps[i].pct;
+      stepText.textContent = steps[i].text;
+      i++;
+    } else {
+      clearInterval(interval);
+      setTimeout(() => {
+        bar.classList.remove('show');
+        fill.style.width = '0%';
+        document.getElementById('tab-wb').classList.remove('disabled');
+        document.getElementById('tab-cr').classList.remove('disabled');
+        goTo('s2');
+      }, 600);
+    }
+  }, 700);
+}
+
+function openOverride(id) {
+  document.getElementById('override-' + id).classList.add('show');
+}
+
+function cancelOverride(id) {
+  document.getElementById('override-' + id).classList.remove('show');
+}
+
+function applyFix(id) {
+  document.getElementById('override-' + id).classList.remove('show');
+  const row = document.getElementById('viol-row-' + id);
+  const actionCell = row.querySelector('td:last-child');
+  actionCell.innerHTML = '<span class="viol-resolved"><i class="ti ti-circle-check" style="font-size:13px"></i> Resolved</span>';
+  fixedCount++;
+  checkAllResolved();
+}
+
+function checkAllResolved() {
+  if (fixedCount >= 2) {
+    const banner = document.getElementById('status-banner');
+    banner.className = 'status-banner passed';
+    banner.querySelector('.status-icon').className = 'ti ti-circle-check status-icon';
+    document.getElementById('status-title').textContent = 'All clear — no violations remaining';
+    document.getElementById('status-sub').textContent = 'Both violations resolved via manual override. Ready to approve.';
+    document.getElementById('status-badge-text').textContent = 'Passed';
+  }
+}
+
+function approveSchema() {
+  showToast('Schema approved and queued for storefront publish');
+  setTimeout(() => {
+    document.getElementById('tab-wb').classList.add('disabled');
+    document.getElementById('tab-cr').classList.add('disabled');
+    goTo('s1');
+    fixedCount = 0;
+    // Reset control room for next demo
+    const banner = document.getElementById('status-banner');
+    banner.className = 'status-banner flagged';
+    banner.querySelector('.status-icon').className = 'ti ti-alert-circle status-icon';
+    document.getElementById('status-title').textContent = 'Guardrail flagged — 2 violations detected';
+    document.getElementById('status-sub').textContent = '1 critical, 1 moderate · Self-correct resolved 1, 1 remains';
+    document.getElementById('status-badge-text').textContent = 'Flagged';
+    document.querySelectorAll('.override-card').forEach(c => c.classList.remove('show'));
+    document.getElementById('viol-row-1').querySelector('td:last-child').innerHTML = '<button class="viol-fix" onclick="openOverride(1)"><i class="ti ti-edit" style="font-size:13px"></i> Fix</button>';
+    document.getElementById('viol-row-2').querySelector('td:last-child').innerHTML = '<button class="viol-fix" onclick="openOverride(2)"><i class="ti ti-edit" style="font-size:13px"></i> Fix</button>';
+  }, 2000);
+}
+
+function showToast(text) {
+  const t = document.getElementById('toast');
+  document.getElementById('toast-text').textContent = text;
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 3000);
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,54 @@
+{
+  "@context": "https://schema.org",
+  "@type": "Product",
+  "name": "Studio Wrap Dress",
+  "description": "Effortless wrap dress in soft Tencel lyocell blend. Adjustable tie waist, midi length, and side pockets. Designed to transition seamlessly from office to evening.",
+  "brand": { "@type": "Brand", "name": "TrailCo" },
+  "category": "Tops > Dresses > Midi Dresses",
+  "material": "Tencel lyocell blend",
+  "color": "Midnight Navy",
+  "additionalProperty": [
+    {
+      "@type": "PropertyValue",
+      "name": "occasionContext",
+      "value": ["office / business casual", "date night", "travel", "everyday wear"]
+    },
+    {
+      "@type": "PropertyValue",
+      "name": "aestheticTags",
+      "value": ["modern classic", "elevated casual", "flowy"]
+    },
+    {
+      "@type": "PropertyValue",
+      "name": "sizingGuidance",
+      "value": "True to size. Wrap tie allows adjustment for personal fit preference.",
+      "description": "Based on 48 customer reviews"
+    },
+    {
+      "@type": "PropertyValue",
+      "name": "customerComfortScore",
+      "value": 4.6,
+      "description": "Aggregated from 48 reviews. Customers highlight breathability and drape."
+    },
+    {
+      "@type": "PropertyValue",
+      "name": "weatherSuitability",
+      "value": ["warm weather", "mild temperatures", "humidity"]
+    },
+    {
+      "@type": "PropertyValue",
+      "name": "bodyTypeFit",
+      "value": "Designed for a range of body types. Wrap silhouette adjusts to individual proportions."
+    },
+    {
+      "@type": "PropertyValue",
+      "name": "careInstructions",
+      "value": "Machine wash cold, hang dry. Iron low heat if needed."
+    }
+  ],
+  "review": {
+    "@type": "AggregateRating",
+    "ratingValue": 4.5,
+    "reviewCount": 48
+  }
+}

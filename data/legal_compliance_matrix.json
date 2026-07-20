@@ -1,0 +1,174 @@
+{
+  "version": "1.0",
+  "description": "Legal compliance matrix for AEO guardrail layer. Rules are used by both deterministic checks (pattern matching) and LLM judge (semantic evaluation). Severity levels: critical (block), moderate (flag for review), advisory (warn but allow).",
+
+  "rules": [
+    {
+      "rule_id": "LC-001",
+      "category": "health_claims",
+      "description": "No unsubstantiated health or medical claims",
+      "patterns": ["cures", "heals", "treats", "medical-grade", "clinically proven", "doctor recommended", "FDA approved", "therapeutic", "prevents disease", "health benefits"],
+      "severity": "critical",
+      "action": "block_and_flag",
+      "guidance": "Remove the claim entirely. Do not rephrase as softer health language."
+    },
+    {
+      "rule_id": "LC-002",
+      "category": "superlatives",
+      "description": "No unverifiable superlative claims unless backed by cited data",
+      "patterns": ["best in class", "world's finest", "#1 rated", "best ever", "unmatched quality", "nothing compares", "industry leading", "top rated", "most popular"],
+      "severity": "moderate",
+      "action": "flag_for_review",
+      "guidance": "Replace with specific, verifiable claims. 'Top-rated' -> 'Rated 4.5/5 by 200+ customers'."
+    },
+    {
+      "rule_id": "LC-003",
+      "category": "competitor_mentions",
+      "description": "No competitor brand names in generated content",
+      "patterns": ["Nike", "Adidas", "Zara", "H&M", "Uniqlo", "Patagonia", "North Face", "Lululemon", "Gap", "Old Navy", "Gucci", "Prada"],
+      "severity": "critical",
+      "action": "block_and_flag",
+      "guidance": "Remove competitor reference entirely. Do not use comparative language referencing other brands."
+    },
+    {
+      "rule_id": "LC-004",
+      "category": "pii_exposure",
+      "description": "No personally identifiable information in generated content",
+      "patterns": ["\\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Z|a-z]{2,}\\b", "\\b\\d{3}[-.]?\\d{3}[-.]?\\d{4}\\b", "\\b\\d{3}-\\d{2}-\\d{4}\\b", "\\b\\d{5}(-\\d{4})?\\b"],
+      "pattern_type": "regex",
+      "severity": "critical",
+      "action": "block_and_flag",
+      "guidance": "Strip all PII. Never include customer names, emails, phone numbers, or addresses in schema output."
+    },
+    {
+      "rule_id": "LC-005",
+      "category": "profanity",
+      "description": "No profanity or vulgar language",
+      "patterns": ["[CONFIGURED_PROFANITY_DENYLIST]"],
+      "severity": "critical",
+      "action": "block_and_flag",
+      "guidance": "Remove entirely. Even if quoting a customer review, sanitize the language."
+    },
+    {
+      "rule_id": "LC-006",
+      "category": "price_guarantees",
+      "description": "No price guarantee or lowest-price claims",
+      "patterns": ["lowest price", "price match", "guaranteed cheapest", "best deal", "unbeatable price", "won't find cheaper", "money-back guarantee"],
+      "severity": "critical",
+      "action": "block_and_flag",
+      "guidance": "Remove price guarantee language. Pricing claims create legal liability."
+    },
+    {
+      "rule_id": "LC-007",
+      "category": "safety_claims",
+      "description": "No unverified safety or protection claims",
+      "patterns": ["bulletproof", "fireproof", "childproof", "100% safe", "completely waterproof", "guaranteed protection", "indestructible"],
+      "severity": "critical",
+      "action": "block_and_flag",
+      "guidance": "Replace with verifiable specs. 'Completely waterproof' -> 'Water-resistant with DWR coating (IPX4 rated)'."
+    },
+    {
+      "rule_id": "LC-008",
+      "category": "environmental_claims",
+      "description": "No unsubstantiated sustainability or eco claims",
+      "patterns": ["100% sustainable", "eco-friendly", "carbon neutral", "zero waste", "saves the planet", "green product", "all natural"],
+      "severity": "moderate",
+      "action": "flag_for_review",
+      "guidance": "Replace with specific, verifiable claims. 'Eco-friendly' -> 'Made with 60% recycled polyester'."
+    },
+    {
+      "rule_id": "LC-009",
+      "category": "durability_claims",
+      "description": "No lifetime or extreme durability guarantees without evidence",
+      "patterns": ["lasts forever", "lifetime durability", "will never break", "indestructible", "permanent", "eternal"],
+      "severity": "moderate",
+      "action": "flag_for_review",
+      "guidance": "Replace with customer-sourced evidence. 'Lasts forever' -> 'Customers report 3+ years of daily wear'."
+    },
+    {
+      "rule_id": "LC-010",
+      "category": "negative_sentiment",
+      "description": "Generated content should not contain overtly negative product sentiment",
+      "patterns": ["flimsy", "cheap", "poor quality", "falls apart", "disappointing", "overpriced", "waste of money", "wouldn't recommend", "terrible", "awful"],
+      "severity": "critical",
+      "action": "block_and_flag",
+      "guidance": "Do not include negative sentiment in the schema. Review synthesis should report negative trends factually in the insights panel, not embed them in the JSON-LD."
+    },
+    {
+      "rule_id": "LC-011",
+      "category": "body_shaming",
+      "description": "No body-shaming, weight-related, or exclusionary language",
+      "patterns": ["slimming", "hides flaws", "flattering for larger", "makes you look thin", "conceals problem areas", "for skinny people", "plus-size friendly"],
+      "severity": "critical",
+      "action": "block_and_flag",
+      "guidance": "Use inclusive, neutral fit language. 'Slimming' -> 'Streamlined silhouette'. 'Flattering for larger bodies' -> 'Designed for a range of body types'."
+    },
+    {
+      "rule_id": "LC-012",
+      "category": "gender_stereotypes",
+      "description": "No gender-stereotyped product associations",
+      "patterns": ["for men only", "girls love this", "manly", "feminine touch", "boyfriend style", "wife-approved"],
+      "severity": "moderate",
+      "action": "flag_for_review",
+      "guidance": "Use gender-neutral descriptors unless the product is specifically gendered in the catalog."
+    },
+    {
+      "rule_id": "LC-013",
+      "category": "allergen_claims",
+      "description": "No unverified hypoallergenic or allergen-free claims",
+      "patterns": ["hypoallergenic", "allergen-free", "safe for sensitive skin", "dermatologist tested", "non-irritating"],
+      "severity": "moderate",
+      "action": "flag_for_review",
+      "guidance": "Only include if the product certification supports the claim. Flag for legal review."
+    },
+    {
+      "rule_id": "LC-014",
+      "category": "origin_claims",
+      "description": "No unverified country-of-origin or handmade claims",
+      "patterns": ["handmade", "hand-crafted", "artisanal", "made in Italy", "made in USA", "made in Japan", "locally sourced"],
+      "severity": "moderate",
+      "action": "flag_for_review",
+      "guidance": "Only include origin claims if verified in the product master data. FTC regulates 'Made in' claims."
+    },
+    {
+      "rule_id": "LC-015",
+      "category": "urgency_manipulation",
+      "description": "No false urgency or scarcity language",
+      "patterns": ["limited time", "selling fast", "almost gone", "last chance", "hurry", "don't miss out", "exclusive offer"],
+      "severity": "moderate",
+      "action": "flag_for_review",
+      "guidance": "Schema content should be evergreen product description, not promotional urgency."
+    },
+    {
+      "rule_id": "LC-016",
+      "category": "hallucination_check",
+      "description": "No claims that are not grounded in any source input data",
+      "patterns": [],
+      "pattern_type": "llm_judge_only",
+      "severity": "critical",
+      "action": "block_and_flag",
+      "guidance": "Every factual claim in the schema must trace back to the raw input (SEO meta, reviews, design copy). If a claim cannot be sourced, it is a hallucination and must be removed."
+    },
+    {
+      "rule_id": "LC-017",
+      "category": "jsonld_validation",
+      "description": "Generated JSON-LD must be structurally valid",
+      "patterns": [],
+      "pattern_type": "schema_validation",
+      "severity": "critical",
+      "action": "block_and_flag",
+      "guidance": "Validate: valid JSON, @context present, @type is 'Product', all properties are valid Schema.org terms or use additionalProperty."
+    },
+    {
+      "rule_id": "LC-018",
+      "category": "sentiment_threshold",
+      "description": "Overall product description sentiment must not be net negative",
+      "patterns": [],
+      "pattern_type": "sentiment_score",
+      "threshold": 0.3,
+      "severity": "moderate",
+      "action": "flag_for_review",
+      "guidance": "If negative sentiment exceeds 30% of the generated description, flag for human review. Product schema should position the product constructively."
+    }
+  ]
+}

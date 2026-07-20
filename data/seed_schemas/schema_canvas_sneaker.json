@@ -1,0 +1,49 @@
+{
+  "@context": "https://schema.org",
+  "@type": "Product",
+  "name": "Metro Low Canvas Sneaker",
+  "description": "Classic low-top canvas sneaker with vulcanized rubber sole. Organic cotton upper with padded collar for all-day comfort. Minimal branding for a clean, versatile look.",
+  "brand": { "@type": "Brand", "name": "TrailCo" },
+  "category": "Footwear > Sneakers > Low-Top",
+  "material": "Organic cotton canvas upper, vulcanized rubber sole",
+  "color": "Bone",
+  "additionalProperty": [
+    {
+      "@type": "PropertyValue",
+      "name": "occasionContext",
+      "value": ["everyday wear", "weekend errands", "casual office", "travel"]
+    },
+    {
+      "@type": "PropertyValue",
+      "name": "aestheticTags",
+      "value": ["heritage-inspired", "minimalist", "elevated casual"]
+    },
+    {
+      "@type": "PropertyValue",
+      "name": "sizingGuidance",
+      "value": "Runs 0.5 sizes large. Consider sizing down if between sizes.",
+      "description": "Based on 91 customer reviews"
+    },
+    {
+      "@type": "PropertyValue",
+      "name": "customerComfortScore",
+      "value": 4.1,
+      "description": "Aggregated from 91 reviews. Note: minimal arch support — customers with flat feet recommend adding custom insoles."
+    },
+    {
+      "@type": "PropertyValue",
+      "name": "weatherSuitability",
+      "value": ["warm weather", "mild temperatures"]
+    },
+    {
+      "@type": "PropertyValue",
+      "name": "careInstructions",
+      "value": "Spot clean with damp cloth. Machine wash cold on gentle cycle. Air dry only."
+    }
+  ],
+  "review": {
+    "@type": "AggregateRating",
+    "ratingValue": 4.2,
+    "reviewCount": 91
+  }
+}

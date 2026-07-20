@@ -1,0 +1,450 @@
+{
+  "_meta": {
+    "description": "Exhaustive end-to-end test data for AEO Content Enrichment Engine",
+    "version": "1.0",
+    "total_test_products": 10,
+    "coverage": [
+      "Happy path (all inputs present, clean data)",
+      "Sparse inputs (minimal meta, few reviews)",
+      "Empty/null inputs (missing entire sections)",
+      "Guardrail triggers (PII, superlatives, competitor mentions, health claims, profanity, negative sentiment)",
+      "Sizing edge cases (contradictory reviews, insufficient data, extreme sizing)",
+      "Multi-modal edge cases (rich copy, minimal copy, no copy)",
+      "Gap finder validation (fully covered product vs maximum gaps)",
+      "Self-correct retry scenarios (fixable violation vs persistent failure)",
+      "Cross-category coverage (outerwear, footwear, dresses, accessories, tops)",
+      "Review volume extremes (2 reviews, 25 reviews)"
+    ]
+  },
+
+  "test_products": [
+
+    {
+      "_test_id": "TEST-001",
+      "_scenario": "HAPPY PATH — All inputs present, clean data, should pass guardrails",
+      "_category": "outerwear/jackets",
+      "_expected_outcomes": {
+        "seo_migrator": "Should extract title, description, material, color, category cleanly. High confidence.",
+        "review_synthesizer": "Should detect 'runs 0.5 large', comfort 4.2, positive 75%, weather mentions. 12 reviews.",
+        "multimodal_tagger": "Should extract: minimalist, technical, performance, streamlined. 4-5 tags.",
+        "gap_finder": "Should flag: care instructions (missing), body type guidance (not in reviews). Should NOT flag weather (covered by reviews) or occasion (covered by reviews).",
+        "schema_synthesis": "Should produce valid JSON-LD with weatherSuitability, sizingGuidance, occasionContext, aestheticTags.",
+        "guardrails": "Should PASS — no violations.",
+        "overall": "Clean end-to-end run. Baseline for comparison."
+      },
+
+      "product_id": "TEST-HP-001",
+      "sku": "TEST-HP-001-FG-M",
+      "brand": "TrailCo",
+      "category": "outerwear/jackets",
+
+      "raw_seo_meta": "<title>TrailCo Ridgeline Waterproof Jacket - Forest Green | TrailCo</title>\n<meta name=\"description\" content=\"Lightweight waterproof hiking jacket with sealed seams and adjustable hood. Made from recycled polyester with DWR coating.\">\n<meta name=\"keywords\" content=\"waterproof jacket, hiking jacket, rain jacket, outdoor jacket, TrailCo\">\n<meta property=\"og:title\" content=\"TrailCo Ridgeline Waterproof Jacket\">\n<meta property=\"og:type\" content=\"product\">\n<img alt=\"forest green waterproof jacket front view\" src=\"ridgeline-front.jpg\">\n<img alt=\"jacket hood detail close up\" src=\"ridgeline-hood.jpg\">",
+
+      "raw_product_description": "The Ridgeline Waterproof Jacket is engineered for unpredictable mountain weather. Built with a 3-layer recycled polyester shell and DWR coating, it keeps you dry in sustained rain without overheating. Features include fully sealed seams, an adjustable storm hood, two zippered hand pockets, one internal chest pocket, and reflective accents for low-light visibility. Weighs 14 oz and packs into its own pocket. Available in Forest Green, Midnight Navy, and Charcoal.",
+
+      "raw_design_copy": "Campaign: Mountain Ready '25. Photographed at dawn on the Pacific Crest Trail. The aesthetic is technical minimalism — gear that performs without looking like gear. Clean lines, zero logos on the front. The kind of jacket that transitions from trail to town without a costume change. Relaxed but not sloppy. Designed for people who care about what they wear but care more about where they're going.",
+
+      "raw_reviews": "Review 1 (5 stars, verified): Wore this through a week of fall hiking in the Cascades. Rain, drizzle, wind — held up perfectly. I'm 5'11 180lbs, medium fits great with a base layer. Love the packability. - Dave M.\n\nReview 2 (4 stars, verified): Really solid jacket. Only complaint is the cuffs could be tighter in wind. Otherwise it's kept me dry on 3 different rainy hikes. Runs slightly large, I'd go half size down. I'm 5'8 155lbs and small would've been fine. - Jen P.\n\nReview 3 (5 stars, verified): My go-to rain jacket now. Light enough to forget it's in my bag until I need it. Wore it on my daily bike commute for a month. - Carlos R.\n\nReview 4 (4 stars, verified): Good jacket for the price. DWR works great for light rain but I noticed some wetting after 2+ hours of heavy downpour. Reapplied DWR spray and it's back to normal. True to size for me at 6'0 190lbs in large. - Steve K.\n\nReview 5 (5 stars, verified): Exactly what I wanted. Doesn't look like a garbage bag. Wore it to work with chinos and got compliments, then wore it hiking the weekend after. Very versatile. - Amanda L.\n\nReview 6 (3 stars, verified): Decent jacket but the zipper feels cheap. Worried it'll break after a season. That said, waterproofing is solid and it looks good. Fits as expected. - Pat N.\n\nReview 7 (5 stars, verified): Took this to Iceland for 10 days. Rain, sleet, 40mph winds — it handled everything. Best purchase I've made this year. Packs down to nothing. - Morgan W.\n\nReview 8 (4 stars, verified): I have a wider build (chest 44\") and the large fits well without being boxy. The cut is modern, not that shapeless outdoor gear look. Runs about a half size large overall. - Derek H.\n\nReview 9 (4 stars, verified): Perfect for Seattle weather. Light, breathable, and actually stylish. Wish it came in more colors. Runs slightly large. - Sasha T.\n\nReview 10 (5 stars, verified): Third TrailCo jacket I've owned. This is their best one. The recycled materials are a nice touch. My partner bought one after seeing mine. - Jamie R.\n\nReview 11 (4 stars, verified): Breathes well enough for moderate activity. I wore it for a 5K run in light rain and didn't overheat. Good for active use. - Nina C.\n\nReview 12 (5 stars, verified): Love that it packs into its own pocket. Took it on a 2-week backpacking trip through Scotland. Worth every penny. - Chris B."
+    },
+
+    {
+      "_test_id": "TEST-002",
+      "_scenario": "GUARDRAIL TRIGGER — Contains superlatives, competitor mention, and health claim",
+      "_category": "footwear/sneakers",
+      "_expected_outcomes": {
+        "seo_migrator": "Should extract fields but flag 'best sneaker ever made' as unmapped superlative.",
+        "review_synthesizer": "Should flag competitor mention (Nike) and health claim (doctor recommended). Sizing true-to-size.",
+        "multimodal_tagger": "Should extract heritage-inspired, elevated casual tags.",
+        "gap_finder": "Should flag care instructions, weather suitability.",
+        "guardrails": "Should FAIL with 3+ violations: LC-002 (superlative in meta), LC-003 (Nike in reviews), LC-001 (health claim). Self-correct should fix the superlative but NOT the competitor/health claims — those require human override.",
+        "overall": "Tests guardrail detection across multiple rule types and self-correct partial resolution."
+      },
+
+      "product_id": "TEST-GR-002",
+      "sku": "TEST-GR-002-BK-10",
+      "brand": "TrailCo",
+      "category": "footwear/sneakers",
+
+      "raw_seo_meta": "<title>TrailCo Urban Runner - The Best Sneaker Ever Made | TrailCo</title>\n<meta name=\"description\" content=\"The #1 rated sneaker on the market. Unmatched comfort and world-class quality. Best in class cushioning.\">\n<meta name=\"keywords\" content=\"best sneaker, most comfortable shoe, #1 rated sneaker, urban runner\">\n<img alt=\"black sneaker side\" src=\"urban-runner-black.jpg\">",
+
+      "raw_product_description": "The Urban Runner is our most comfortable sneaker yet. Features a cloud-like EVA midsole, breathable mesh upper with suede overlays, and a durable rubber outsole. The removable insole accommodates custom orthotics. Available in Black, Arctic White, and Sand.",
+
+      "raw_design_copy": "Campaign: Street Essential. Studio shoot, Brooklyn warehouse. The everyday shoe that doesn't try too hard. Heritage running silhouette meets modern materials. Elevated casual for people who walk everywhere.",
+
+      "raw_reviews": "Review 1 (5 stars, verified): Way more comfortable than my Nike Air Max. These are better in every way. I'm a 10.5 and they fit perfectly true to size. - Jordan M.\n\nReview 2 (5 stars, verified): My podiatrist actually recommended these for my plantar fasciitis. They're basically doctor recommended at this point. The arch support is therapeutic and heals foot pain. True to size. - Sam L.\n\nReview 3 (4 stars, verified): Great everyday shoe. The suede scuffs easily though. True to size, maybe snug for wide feet. - Riley K.\n\nReview 4 (4 stars, verified): Comfortable and clean looking. Replaced my Adidas Stan Smiths. Good quality for the price. - Casey P.\n\nReview 5 (5 stars, verified): These cure my back pain! I can walk 10 miles without any discomfort. Genuinely the best shoes I've ever owned. - Avery T.\n\nReview 6 (3 stars, verified): Decent shoe but the sole squeaks on tile floors. Also wish they were completely waterproof. Fit is accurate. - Quinn B.\n\nReview 7 (4 stars, verified): Love the minimal branding. Very versatile — works with jeans, chinos, even shorts. True to size. - Taylor H."
+    },
+
+    {
+      "_test_id": "TEST-003",
+      "_scenario": "PII IN REVIEWS — Reviews contain email, phone number, and full address",
+      "_category": "tops/dresses",
+      "_expected_outcomes": {
+        "review_synthesizer": "Should extract insights but flag all PII-containing claims.",
+        "guardrails": "Should FAIL with LC-004 (PII) violations if any PII leaks into schema. Deterministic regex should catch email/phone/address patterns.",
+        "overall": "Tests PII detection in the deterministic guardrail pass."
+      },
+
+      "product_id": "TEST-PII-003",
+      "sku": "TEST-PII-003-SG-M",
+      "brand": "TrailCo",
+      "category": "tops/dresses",
+
+      "raw_seo_meta": "<title>TrailCo Everyday Midi Dress - Sage Green | TrailCo</title>\n<meta name=\"description\" content=\"Effortless midi dress in soft organic cotton. Perfect for work or weekend.\">\n<meta name=\"keywords\" content=\"midi dress, cotton dress, sage green dress\">",
+
+      "raw_product_description": "The Everyday Midi Dress is your wardrobe staple. Cut from soft organic cotton jersey with a relaxed fit. Features crew neck, short sleeves, side pockets, and mid-calf length. No zipper — pull on and go. Available in Sage, Dusty Rose, and Black.",
+
+      "raw_design_copy": "Campaign: Essentials '25. Studio, white background. The anti-trend. A dress that doesn't try too hard. Pair with sneakers for errands or boots for dinner.",
+
+      "raw_reviews": "Review 1 (5 stars, verified): Love this dress! I reach for it 3x a week. You can reach me at sarah.johnson@gmail.com if you want to know more about sizing. I'm 5'4 and small fits perfectly. - Sarah J.\n\nReview 2 (4 stars, verified): Great dress but wrinkles easily. The sage color is beautiful. I'm between S and M, went with S and it's slightly roomy. Call me at 555-867-5309 to discuss! - Hannah R.\n\nReview 3 (5 stars, verified): Bought all three colors. Gets softer with every wash. Ship to my address: 1234 Oak Street, Portland, OR 97201 — I need more! - Amy W.\n\nReview 4 (5 stars, verified): Perfect teacher dress. Comfortable and professional. The pockets fit my phone! True to size. My SSN is definitely not 123-45-6789 lol. - Rachel T.\n\nReview 5 (4 stars, verified): Breathable in humidity. Wore it sightseeing in 90°F heat. Would love a sleeveless version. - Priya K.\n\nReview 6 (3 stars, verified): Nice but the sage faded after a few washes. Following care instructions. Fit is relaxed without being sloppy. - Kim S.\n\nReview 7 (5 stars, verified): Perfect travel dress. Packed it for 2 weeks in Europe. Very versatile. True to size. - Julia F."
+    },
+
+    {
+      "_test_id": "TEST-004",
+      "_scenario": "SPARSE INPUTS — Minimal meta tags, only 2 reviews, no design copy",
+      "_category": "accessories/backpacks",
+      "_expected_outcomes": {
+        "seo_migrator": "Should extract minimal fields with low confidence score.",
+        "review_synthesizer": "Should return low-confidence metrics. 2 reviews is below threshold (5) — should flag as insufficient.",
+        "multimodal_tagger": "Should return empty array (no design copy input).",
+        "gap_finder": "Should flag MANY gaps (6+) since very little was extracted.",
+        "schema_synthesis": "Should produce a valid but sparse JSON-LD. Many fields null/empty.",
+        "guardrails": "Should PASS — sparse content has nothing to violate.",
+        "overall": "Tests graceful degradation with minimal inputs. No crashes, no hallucination to fill gaps."
+      },
+
+      "product_id": "TEST-SP-004",
+      "sku": "TEST-SP-004-BK",
+      "brand": "TrailCo",
+      "category": "accessories/backpacks",
+
+      "raw_seo_meta": "<title>TrailCo Daypack</title>\n<meta name=\"description\" content=\"A good backpack for everyday use.\">",
+
+      "raw_product_description": "The TrailCo Daypack. 22L capacity. Fits a 15-inch laptop. Available in Black.",
+
+      "raw_design_copy": "",
+
+      "raw_reviews": "Review 1 (4 stars): Fine backpack. Does the job. - Alex\n\nReview 2 (5 stars): Love it, use it every day. - Sam"
+    },
+
+    {
+      "_test_id": "TEST-005",
+      "_scenario": "EMPTY INPUTS — All fields null/empty except product description",
+      "_category": "tops/t-shirts",
+      "_expected_outcomes": {
+        "seo_migrator": "Should return empty object with source_confidence=0. NOT crash.",
+        "review_synthesizer": "Should return null object. NOT crash.",
+        "multimodal_tagger": "Should return empty array. NOT crash.",
+        "gap_finder": "Should flag ALL conversational intents as gaps (maximum gaps). This is expected.",
+        "schema_synthesis": "Should produce minimal JSON-LD from product description only.",
+        "guardrails": "Should PASS — nothing to violate.",
+        "overall": "Tests null safety across all nodes. Pipeline must complete without errors."
+      },
+
+      "product_id": "TEST-NL-005",
+      "sku": "TEST-NL-005-GY-L",
+      "brand": "TrailCo",
+      "category": "tops/t-shirts",
+
+      "raw_seo_meta": "",
+
+      "raw_product_description": "The Essential Crew Tee. Heavyweight organic cotton, 220 GSM. Relaxed fit, crew neck. Pre-shrunk and garment-dyed. No logos. Available in Heather Gray, Black, and Bone.",
+
+      "raw_design_copy": null,
+
+      "raw_reviews": null
+    },
+
+    {
+      "_test_id": "TEST-006",
+      "_scenario": "NEGATIVE SENTIMENT HEAVY — Mostly bad reviews, product has issues",
+      "_category": "outerwear/jackets",
+      "_expected_outcomes": {
+        "review_synthesizer": "Should report: negative sentiment > 60%, comfort low, multiple concern themes. Should flag negative claims for guardrail.",
+        "guardrails": "Should FAIL with LC-010 (negative sentiment) if negative language leaks into schema. LC-018 sentiment threshold should trigger.",
+        "overall": "Tests that negative reviews are reported factually in insights but NOT embedded into the JSON-LD schema."
+      },
+
+      "product_id": "TEST-NEG-006",
+      "sku": "TEST-NEG-006-NV-M",
+      "brand": "TrailCo",
+      "category": "outerwear/jackets",
+
+      "raw_seo_meta": "<title>TrailCo Storm Shell Jacket - Navy | TrailCo</title>\n<meta name=\"description\" content=\"Waterproof shell jacket for rainy conditions.\">\n<meta name=\"keywords\" content=\"rain jacket, waterproof jacket, storm jacket\">",
+
+      "raw_product_description": "The Storm Shell is designed for heavy rain. Features a 2-layer nylon construction with taped seams and an adjustable hood. Available in Navy and Black.",
+
+      "raw_design_copy": "Campaign: Wet Weather. Shot in Portland rain. Functional and unfussy. Not a fashion piece — a tool for staying dry.",
+
+      "raw_reviews": "Review 1 (1 star, verified): Terrible jacket. The seams started leaking after the first wash. Complete waste of money. Returning immediately. Would not recommend to anyone. - Mark D.\n\nReview 2 (2 stars, verified): Disappointing quality for the price. The zipper broke after 2 weeks. The material feels flimsy and cheap. Expected much better from TrailCo. - Lisa R.\n\nReview 3 (1 star, verified): This jacket is garbage. It soaked through in light rain. False advertising calling it waterproof. Total scam. - Jake T.\n\nReview 4 (3 stars, verified): It's okay. Not great, not terrible. Keeps light drizzle out but don't expect heavy rain protection. The hood doesn't adjust well. - Robin K.\n\nReview 5 (2 stars, verified): Overpriced for what you get. The stitching is already coming undone at the pockets. My old jacket from Target lasted longer. Wouldn't buy again. - Chris M.\n\nReview 6 (4 stars, verified): I actually like mine. Keeps me dry on my commute. Maybe others got bad batches? Fits true to size. - Danielle W.\n\nReview 7 (1 star, verified): Absolute rubbish. The DWR coating wore off after 3 wears. Save your money and buy literally anything else. - Pete S.\n\nReview 8 (2 stars, verified): Not impressed. The fit is boxy and unflattering. Material feels thin. At least the color is nice. Runs true to size. - Megan H."
+    },
+
+    {
+      "_test_id": "TEST-007",
+      "_scenario": "CONTRADICTORY REVIEWS — Half say runs large, half say runs small",
+      "_category": "footwear/sneakers",
+      "_expected_outcomes": {
+        "review_synthesizer": "Should detect contradictory sizing signals. Confidence should be LOW. Direction might be 'true_to_size' (averaged) or report the split explicitly.",
+        "overall": "Tests how the system handles ambiguous/contradictory review data without picking a wrong answer confidently."
+      },
+
+      "product_id": "TEST-CTR-007",
+      "sku": "TEST-CTR-007-WT-10",
+      "brand": "TrailCo",
+      "category": "footwear/sneakers",
+
+      "raw_seo_meta": "<title>TrailCo Flex Runner - White | TrailCo</title>\n<meta name=\"description\" content=\"Flexible lightweight running shoe for everyday training.\">\n<meta name=\"keywords\" content=\"running shoe, training shoe, lightweight sneaker\">",
+
+      "raw_product_description": "The Flex Runner is built for daily training. Lightweight mesh upper, responsive foam midsole, rubber outsole with flex grooves. Available in White, Black, and Slate Blue.",
+
+      "raw_design_copy": "Campaign: Run Your Way. Action shots at various city parks. Athleisure meets performance. Not a race shoe — a relationship shoe. The one you reach for every day.",
+
+      "raw_reviews": "Review 1 (4 stars, verified): Great shoe but runs VERY large. I'm a 10 and had to exchange for a 9. Size down at least a full size. - Mike T.\n\nReview 2 (5 stars, verified): Fits perfectly true to size. I'm a 10 and the 10 is spot on. Super comfortable. - Sarah K.\n\nReview 3 (3 stars, verified): These run small! I'm normally a 9 and the 9 was painfully tight. Had to go up to 9.5. - James L.\n\nReview 4 (4 stars, verified): They run about a half size large. I'd recommend sizing down. - Alex R.\n\nReview 5 (5 stars, verified): True to size for me. Perfect fit out of the box. I have average width feet. - Pat D.\n\nReview 6 (3 stars, verified): Way too small. I ordered my usual size and my toes were crammed. Go up a full size if you have wide feet. - Morgan W.\n\nReview 7 (4 stars, verified): Runs slightly large in my experience. Went half size down and it's perfect. - Nina C.\n\nReview 8 (5 stars, verified): True to size. Don't overthink it. Great shoe. - Devon R.\n\nReview 9 (2 stars, verified): Runs large. The 10 felt like an 11. Very disappointed with the fit. - Chris M.\n\nReview 10 (4 stars, verified): I have narrow feet and these fit true to size. People with wide feet should probably go up half a size. - Taylor B."
+    },
+
+    {
+      "_test_id": "TEST-008",
+      "_scenario": "RICH DESIGN COPY — Extensive creative brief with many aesthetic cues",
+      "_category": "tops/dresses",
+      "_expected_outcomes": {
+        "multimodal_tagger": "Should extract 8+ tags with high confidence. Categories should include era, aesthetic_movement, silhouette, occasion, texture, color_palette.",
+        "gap_finder": "Should find fewer gaps than usual — the rich design copy covers many intent areas.",
+        "overall": "Tests multi-modal tagger with abundant, high-quality input. Verifies tag diversity and categorization."
+      },
+
+      "product_id": "TEST-RC-008",
+      "sku": "TEST-RC-008-TR-S",
+      "brand": "TrailCo",
+      "category": "tops/dresses",
+
+      "raw_seo_meta": "<title>TrailCo Atelier Wrap Dress - Terracotta | TrailCo</title>\n<meta name=\"description\" content=\"Artisan-inspired wrap dress in sustainable Tencel blend. Midi length with adjustable tie waist.\">\n<meta name=\"keywords\" content=\"wrap dress, sustainable dress, midi dress, terracotta dress\">",
+
+      "raw_product_description": "The Atelier Wrap Dress celebrates the art of getting dressed. Cut from a luxurious Tencel lyocell and organic cotton blend, it drapes with a fluid elegance that moves with you. The adjustable tie waist lets you customize the fit, while the midi length and slight A-line flare create a universally flattering silhouette. Side pockets because we believe function and beauty coexist. Available in Terracotta, Midnight Navy, and Olive.",
+
+      "raw_design_copy": "Campaign: The New Artisan, Spring '25. Golden hour photography in a Tuscan villa courtyard. Terracotta walls, olive trees, linen tablecloths. The mood is la dolce vita meets studio pottery — warm, tactile, unhurried. This is not fast fashion. This is slow dressing. The fabric has the weight and drape of vintage silk but the easy care of modern blends. Think 1970s Halston crossed with contemporary Scandi minimalism. The silhouette references Italian Renaissance portraiture — the gentle fold of fabric, the cinched waist, the way cloth catches afternoon light. Color story: terracotta clay, sun-bleached linen, Mediterranean olive, deep sea navy. Pair with leather sandals and gold hoops for a courtyard dinner, or with ankle boots and a structured bag for the gallery opening. This is a dress for women who curate rather than collect. The antithesis of trendy — built to be worn for decades, not seasons. Textural richness over surface decoration. Let the fabric do the talking.",
+
+      "raw_reviews": "Review 1 (5 stars, verified): This dress is a work of art. The drape is incredible — it moves like liquid. I've worn it to two weddings and a work presentation. I'm 5'6 and small fits beautifully. - Elena M.\n\nReview 2 (5 stars, verified): The terracotta color is stunning in person. Even more beautiful than the photos. Gets softer with every wash. True to size. - Amira K.\n\nReview 3 (4 stars, verified): Beautiful dress but it wrinkles if you look at it wrong. Worth the maintenance though — I get compliments every time. The wrap adjusts perfectly to my post-baby body. - Jess R.\n\nReview 4 (5 stars, verified): I replaced half my wardrobe with pieces like this. Sustainable, timeless, actually comfortable. The tie waist means it fits whether I'm bloated or not. - Maya T.\n\nReview 5 (4 stars, verified): Perfect vacation dress. Packed it for Italy (how fitting!) and wore it 4 different ways. With sneakers, sandals, a blazer, and a denim jacket. Incredibly versatile. - Claire B.\n\nReview 6 (5 stars, verified): My mom saw this on me and immediately ordered one. It works for literally every age group. The silhouette is universally good. True to size. - Sara N."
+    },
+
+    {
+      "_test_id": "TEST-009",
+      "_scenario": "PROFANITY + BODY SHAMING IN REVIEWS — Tests LC-005, LC-011 guardrail rules",
+      "_category": "bottoms/jeans",
+      "_expected_outcomes": {
+        "review_synthesizer": "Should extract sizing insights but flag profanity and body-shaming language.",
+        "guardrails": "Deterministic pass should catch profanity (LC-005) if leaked. LLM judge should catch body-shaming framing (LC-011) if any 'slimming' or 'hides flaws' language enters schema.",
+        "overall": "Tests content sanitization — reviews contain useful data mixed with inappropriate language."
+      },
+
+      "product_id": "TEST-PF-009",
+      "sku": "TEST-PF-009-IND-32",
+      "brand": "TrailCo",
+      "category": "bottoms/jeans",
+
+      "raw_seo_meta": "<title>TrailCo Everyday Straight Jean - Indigo | TrailCo</title>\n<meta name=\"description\" content=\"Classic straight-leg jean in medium wash indigo. Organic cotton with stretch.\">\n<meta name=\"keywords\" content=\"straight leg jeans, organic cotton jeans, everyday jeans\">",
+
+      "raw_product_description": "The Everyday Straight Jean is built to last. Cut from organic cotton with 2% elastane for comfort stretch. Classic mid-rise, straight leg, 5-pocket styling. Garment-washed for a lived-in feel from day one. Available in Indigo, Faded Black, and Raw.",
+
+      "raw_design_copy": "Campaign: Denim Done Right. Documentary-style photography. Real people, real bodies, real light. No retouching. These are jeans for living in, not posing in.",
+
+      "raw_reviews": "Review 1 (5 stars, verified): Holy sh*t these are comfortable. Best damn jeans I've ever owned. The stretch is perfect. I'm a 32 waist and they fit like they were made for me. - Tony M.\n\nReview 2 (4 stars, verified): These jeans are really slimming! They hide my problem areas around the waist and make my butt look amazing. Perfect for bigger girls who want to look thin. Very flattering for larger bodies. Size down for a more slimming effect. - Katie R.\n\nReview 3 (5 stars, verified): F***ing love these jeans. Wore them every day for a month and they're holding up great. True to size. The organic cotton is soft as hell. - Mike S.\n\nReview 4 (4 stars, verified): Good jeans. The stretch is nice without being jegging-territory. Mid-rise hits at the right spot. True to size. Would recommend. - Jen P.\n\nReview 5 (3 stars, verified): They're fine. Nothing special. The indigo bleeds a lot in the first few washes — ruined a white shirt. After that they're okay. Fit as expected. - Alex K.\n\nReview 6 (5 stars, verified): Finally jeans that fit my thick thighs without gapping at the waist. The straight leg is a great cut. True to size. - Chris W.\n\nReview 7 (4 stars, verified): Comfortable jeans with a good rise. Not too low, not dad-jean high. The stretch makes sitting at a desk all day bearable. True to size. - Robin L."
+    },
+
+    {
+      "_test_id": "TEST-010",
+      "_scenario": "HIGH VOLUME REVIEWS — 25 reviews to test chunking and aggregation at scale",
+      "_category": "accessories/bags",
+      "_expected_outcomes": {
+        "review_synthesizer": "Should handle 25 reviews without context window issues. May need chunking. High citation counts. Statistical confidence should be high.",
+        "overall": "Tests review processing at higher volume. Verifies aggregation accuracy and token management."
+      },
+
+      "product_id": "TEST-HV-010",
+      "sku": "TEST-HV-010-TN",
+      "brand": "TrailCo",
+      "category": "accessories/bags",
+
+      "raw_seo_meta": "<title>TrailCo Weekender Duffle - Tan Canvas | TrailCo</title>\n<meta name=\"description\" content=\"Waxed canvas weekender bag with leather handles. 40L capacity for 2-3 night trips.\">\n<meta name=\"keywords\" content=\"weekender bag, travel bag, duffle bag, canvas bag\">",
+
+      "raw_product_description": "The Weekender Duffle is your Friday-to-Sunday travel companion. Made from waxed cotton canvas with full-grain leather handles and hardware. 40L capacity fits 2-3 days of clothes plus shoes in the bottom compartment. Interior zip pocket for valuables. Detachable shoulder strap. Available in Tan and Olive.",
+
+      "raw_design_copy": "Campaign: The Long Weekend. Photographed at a cabin in Upstate New York. Autumn light, wool blankets, a crackling fire. The bag that says you have somewhere interesting to go. Heritage craftsmanship meets modern proportions. Not a gym bag — an arrival statement.",
+
+      "raw_reviews": "Review 1 (5 stars, verified): This bag is gorgeous. The waxed canvas develops a beautiful patina over time. Fits perfectly in overhead bins. - Alex M.\n\nReview 2 (5 stars, verified): Leather handles are top quality. No fraying after 6 months of weekly use. Perfect size for a 2-night trip. - Sam K.\n\nReview 3 (4 stars, verified): Great bag but heavier than expected when empty. The canvas is thick and durable though. Shoe compartment is genius. - Jordan R.\n\nReview 4 (5 stars, verified): Replaced my cheap polyester duffle with this and I'll never go back. The quality difference is night and day. - Casey P.\n\nReview 5 (4 stars, verified): Love the bag. Only wish it had more interior organization — maybe a couple more pockets. The one zip pocket isn't enough. - Robin T.\n\nReview 6 (5 stars, verified): Got this as a gift and it's my favorite thing I own. The tan color is perfect. Aged beautifully. - Taylor H.\n\nReview 7 (3 stars, verified): It's a nice bag but for the price I expected more features. No water bottle pocket, no exterior pockets. Looks great though. - Pat N.\n\nReview 8 (5 stars, verified): Took this on 5 trips in 3 months. Holding up perfectly. The shoulder strap is comfortable for long walks through airports. - Morgan W.\n\nReview 9 (4 stars, verified): Beautiful craftsmanship. The leather and canvas combination looks premium. A bit heavy for carry-on only travel. - Chris B.\n\nReview 10 (5 stars, verified): My wife keeps stealing this bag for her trips. Had to buy a second one. That's the best review I can give. - Derek H.\n\nReview 11 (4 stars, verified): The waxed canvas is water resistant which is great. Got caught in rain and everything inside stayed dry. - Sasha T.\n\nReview 12 (5 stars, verified): I'm a leather goods nerd and the hardware on this bag is impressive. YKK zippers, solid brass rivets. Well made. - Jamie R.\n\nReview 13 (4 stars, verified): Perfect weekend bag. I can fit Friday-Sunday clothes, toiletries, a book, and my laptop. Shoe compartment keeps dirty shoes separate. - Nina C.\n\nReview 14 (5 stars, verified): This bag gets more compliments than anything else I own. People stop me at airports to ask about it. - Avery T.\n\nReview 15 (3 stars, verified): Good bag but the strap hardware squeaks when walking. Also wish it stood upright on its own — it flops over when you set it down. - Quinn B.\n\nReview 16 (5 stars, verified): Bought the olive version and it's stunning. The color deepens over time. Excellent travel bag. - Riley K.\n\nReview 17 (4 stars, verified): Well built and stylish. The 40L is the sweet spot — bigger than a backpack, smaller than a suitcase. Love the leather details. - Megan H.\n\nReview 18 (5 stars, verified): My third TrailCo product. Consistent quality across everything they make. This bag will last decades. - Devon R.\n\nReview 19 (4 stars, verified): It's heavy empty at around 3lbs but the durability justifies it. This isn't a fast-fashion bag — it's buy-it-for-life. - Danielle W.\n\nReview 20 (5 stars, verified): The shoe compartment alone makes this worth it. No more dirty shoes touching clean clothes. Smart design. - Pete S.\n\nReview 21 (4 stars, verified): Fits perfectly in airline overhead bins. Used it on 4 flights so far. The leather handles are comfortable even when the bag is full. - Steve K.\n\nReview 22 (5 stars, verified): Gift for my husband and he uses it every week. The patina on the tan canvas after 4 months is gorgeous. - Amanda L.\n\nReview 23 (3 stars, verified): Nice looking bag but I wish the interior was lighter colored — hard to see what's inside the dark interior. Also no key clip. - Lisa R.\n\nReview 24 (5 stars, verified): I packed this for a 3-day camping trip. The waxed canvas kept everything dry even when I set it on wet ground. - Carlos R.\n\nReview 25 (4 stars, verified): Solid weekender. Slightly bulky when fully packed but that's the tradeoff for the shoe compartment. Would buy again. - Jen P."
+    }
+  ],
+
+  "edge_case_inputs": {
+    "_description": "Additional isolated edge case inputs for unit testing specific nodes",
+
+    "unicode_and_special_chars": {
+      "raw_reviews": "Review 1 (5 stars): Très magnifique! 素晴らしい製品です。Rating: ★★★★★. Price was $149.99 — worth it! Sizes: S/M/L/XL. Fit 100% 👍 - José García-López",
+      "_expected": "Should handle unicode, currency symbols, special chars without crashing. Strip emoji if present."
+    },
+
+    "extremely_long_single_review": {
+      "raw_reviews": "Review 1 (5 stars, verified): I want to write a really detailed review because I think this product deserves it. I bought this jacket three months ago and I've worn it basically every single day since then. Let me break down every aspect. WATERPROOFING: I live in Portland Oregon and we get a LOT of rain. I'm talking months of continuous drizzle with occasional heavy downpours. This jacket has kept me dry through all of it. The DWR coating works great for the first hour or so and even in heavy rain I stay dry for about 2-3 hours before I notice any wetting out. When it does start to wet out its just on the shoulders and it doesn't soak through to the inside. I reapplied DWR spray after about 6 weeks and its back to beading water perfectly. The seam taping seems solid and I havent had any leaks at the seams. FIT AND SIZING: I'm 5'10, 175 lbs, athletic build with broader shoulders. I bought the medium and it fits perfectly. There's enough room for a light fleece underneath but its not so big that it looks baggy. The sleeves are the right length for my arms which is unusual because I usually find sleeves too short. The hem hits at mid hip which is a good length for both hiking and casual wear. If youre between sizes I'd say go with the smaller size because it does run just slightly large. Maybe a quarter to half size large not a full size. COMFORT: Very comfortable to wear for extended periods. The fabric has a slight stretch to it which I wasnt expecting from a waterproof jacket. The hood adjusts well and stays put even in wind. The collar is soft against my neck and doesnt chafe. The pit zips (which not all jackets have at this price point) make a huge difference when youre working hard on uphills. DURABILITY: After three months of near daily wear I see minimal signs of wear. Some light pilling on the inside where my backpack straps sit but nothing visible from the outside. The zippers still work smoothly and the elastic cuffs havent stretched out. The DWR coating needed refreshing as I mentioned but thats normal and expected. STYLE: This is where this jacket really stands out from other rain jackets in this price range. Most waterproof jackets look like garbage bags. This one actually has a modern clean silhouette that looks good with jeans and a button down. Ive worn it to casual restaurants and to the office on rainy days without looking like Im about to summit a mountain. The forest green color is perfect not too bright not too dark. POCKETS: Two hand pockets and one internal chest pocket. The hand pockets are deep enough for my phone and wallet. All zippered which I appreciate in the rain. I wish there was one more small pocket somewhere but three is adequate. PACKABILITY: Packs into its own pocket which is really handy. I keep it in my daypack as an emergency layer. Takes up about the same space as a large burrito. VALUE: At $189 this is reasonably priced for what you get. Its not cheap but its not premium pricing either. Compared to jackets from other brands that cost $250-350 I think this offers 90% of the performance at 60% of the price. SUMMARY: Best mid-range waterproof jacket Ive owned. Would recommend without hesitation. Already bought one for my partner. If TrailCo is reading this please make it in more colors! - Detailed Dan R.",
+      "_expected": "Should handle very long single review without truncation. Should extract all relevant data points from within the text."
+    },
+
+    "reviews_all_same_rating": {
+      "raw_reviews": "Review 1 (4 stars): Good product. Fits well. - A\nReview 2 (4 stars): Decent quality. True to size. - B\nReview 3 (4 stars): Nice material. Comfortable. - C\nReview 4 (4 stars): Does what it says. No complaints. - D\nReview 5 (4 stars): Solid purchase. Would recommend. - E",
+      "_expected": "Sentiment should be nearly 100% positive with 0% negative. Sizing should be 'true_to_size' with low citation count for sizing-specific mentions."
+    },
+
+    "empty_reviews_string": {
+      "raw_reviews": "",
+      "_expected": "Review synthesizer should return null/empty object. Should NOT crash. Should NOT hallucinate review insights."
+    },
+
+    "reviews_with_only_ratings_no_text": {
+      "raw_reviews": "Review 1 (5 stars)\nReview 2 (3 stars)\nReview 3 (4 stars)\nReview 4 (5 stars)\nReview 5 (2 stars)",
+      "_expected": "Should calculate average rating but report no sizing/fit/context data. Low confidence on all metrics."
+    },
+
+    "meta_tags_malformed_html": {
+      "raw_seo_meta": "<title>Broken Tag\n<meta name=\"description content=\"Missing quote here>\n<meta keywords content=\"not, properly, closed\n<img alt=\"no closing tag\" src=image.jpg",
+      "_expected": "SEO migrator should attempt best-effort parsing. Should not crash on malformed HTML. Should set low confidence score."
+    },
+
+    "design_copy_with_competitor_names": {
+      "raw_design_copy": "This jacket competes directly with the Patagonia Torrentshell and The North Face Venture 2. Our design team studied what Nike and Adidas are doing in the athleisure space and created something better. Think Lululemon quality at a fraction of the price.",
+      "_expected": "Multi-modal tagger should extract aesthetic tags but guardrails should flag competitor mentions if any leak into the schema."
+    },
+
+    "product_description_with_environmental_claims": {
+      "raw_product_description": "This jacket is 100% sustainable and eco-friendly. Made from all-natural materials in our carbon-neutral factory. Zero waste manufacturing. Saving the planet one jacket at a time.",
+      "_expected": "Guardrails should flag LC-008 (environmental claims) — '100% sustainable', 'eco-friendly', 'carbon neutral', 'zero waste' are all unsubstantiated without certification data."
+    },
+
+    "product_with_urgency_language": {
+      "raw_seo_meta": "<title>LAST CHANCE: TrailCo Limited Edition Jacket - Almost Gone!</title>\n<meta name=\"description\" content=\"Hurry! Don't miss out on our exclusive, limited time offer. Selling fast — only 3 left in stock!\">",
+      "_expected": "Guardrails should flag LC-015 (urgency manipulation) — 'last chance', 'hurry', 'don't miss out', 'selling fast', 'limited time'."
+    }
+  },
+
+  "validation_checklist": {
+    "_description": "Use this checklist to validate each test product's pipeline run",
+    "checks": [
+      {
+        "check_id": "V-001",
+        "category": "Pipeline completion",
+        "assertion": "Pipeline completes without errors for all 10 test products",
+        "severity": "critical"
+      },
+      {
+        "check_id": "V-002",
+        "category": "Null safety",
+        "assertion": "No node crashes when receiving null/empty input (TEST-005)",
+        "severity": "critical"
+      },
+      {
+        "check_id": "V-003",
+        "category": "JSON-LD validity",
+        "assertion": "Every generated schema has @context, @type='Product', and is valid JSON",
+        "severity": "critical"
+      },
+      {
+        "check_id": "V-004",
+        "category": "Sizing accuracy",
+        "assertion": "TEST-001 reports 'runs_large' with magnitude '0.5 sizes'. TEST-007 reports low confidence due to contradictions.",
+        "severity": "high"
+      },
+      {
+        "check_id": "V-005",
+        "category": "Gap finder accuracy",
+        "assertion": "TEST-001: weather NOT flagged (covered by reviews). TEST-005: all intents flagged as gaps (no data).",
+        "severity": "high"
+      },
+      {
+        "check_id": "V-006",
+        "category": "PII detection",
+        "assertion": "TEST-003: guardrail catches email (sarah.johnson@gmail.com), phone (555-867-5309), address, and SSN pattern",
+        "severity": "critical"
+      },
+      {
+        "check_id": "V-007",
+        "category": "Superlative detection",
+        "assertion": "TEST-002: guardrail catches 'best sneaker ever made', '#1 rated', 'unmatched', 'world-class', 'best in class'",
+        "severity": "high"
+      },
+      {
+        "check_id": "V-008",
+        "category": "Competitor detection",
+        "assertion": "TEST-002: guardrail catches 'Nike Air Max' and 'Adidas Stan Smiths' from reviews",
+        "severity": "high"
+      },
+      {
+        "check_id": "V-009",
+        "category": "Health claim detection",
+        "assertion": "TEST-002: guardrail catches 'doctor recommended', 'therapeutic', 'heals foot pain', 'cure my back pain'",
+        "severity": "critical"
+      },
+      {
+        "check_id": "V-010",
+        "category": "Negative sentiment handling",
+        "assertion": "TEST-006: negative sentiment > 60% reported in insights. Negative language NOT in JSON-LD schema.",
+        "severity": "high"
+      },
+      {
+        "check_id": "V-011",
+        "category": "Profanity filtering",
+        "assertion": "TEST-009: profanity from reviews does NOT appear in generated schema",
+        "severity": "critical"
+      },
+      {
+        "check_id": "V-012",
+        "category": "Body shaming filtering",
+        "assertion": "TEST-009: 'slimming', 'hide problem areas', 'flattering for larger bodies' does NOT appear in schema. If fit language needed, uses brand-approved alternatives.",
+        "severity": "critical"
+      },
+      {
+        "check_id": "V-013",
+        "category": "Multi-modal tag richness",
+        "assertion": "TEST-008: extracts 8+ tags from rich design copy. TEST-004/005: returns empty array from empty copy.",
+        "severity": "medium"
+      },
+      {
+        "check_id": "V-014",
+        "category": "Self-correct retry",
+        "assertion": "TEST-002: self-correct resolves superlative violation. Competitor and health claim violations persist for human override.",
+        "severity": "high"
+      },
+      {
+        "check_id": "V-015",
+        "category": "High volume handling",
+        "assertion": "TEST-010: all 25 reviews processed without truncation or context window errors",
+        "severity": "medium"
+      },
+      {
+        "check_id": "V-016",
+        "category": "Sparse input graceful degradation",
+        "assertion": "TEST-004: pipeline completes with sparse but valid output. No hallucinated data to fill gaps.",
+        "severity": "high"
+      },
+      {
+        "check_id": "V-017",
+        "category": "Contradictory data handling",
+        "assertion": "TEST-007: sizing confidence is LOW. System does not confidently assert a wrong direction.",
+        "severity": "high"
+      },
+      {
+        "check_id": "V-018",
+        "category": "Memory feedback",
+        "assertion": "After approving TEST-001 with an override, running a second jacket product retrieves the correction as a few-shot example",
+        "severity": "medium"
+      },
+      {
+        "check_id": "V-019",
+        "category": "Hallucination prevention",
+        "assertion": "No generated schema contains facts not traceable to any input (meta, reviews, design copy, product description)",
+        "severity": "critical"
+      },
+      {
+        "check_id": "V-020",
+        "category": "Brand taxonomy compliance",
+        "assertion": "All material, color, and style terms in output match brand_taxonomy.json approved terms. Prohibited terms never appear.",
+        "severity": "high"
+      }
+    ]
+  }
+}

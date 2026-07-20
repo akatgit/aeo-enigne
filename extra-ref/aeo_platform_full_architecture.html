@@ -1,0 +1,291 @@
+
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+.arch { font-family: var(--font-sans); padding: 8px 0; }
+.section { margin-bottom: 2px; position: relative; }
+.section-label {
+  font-size: 11px; font-weight: 500; letter-spacing: 0.5px;
+  text-transform: uppercase; color: var(--text-muted);
+  margin-bottom: 6px; padding-left: 4px;
+}
+.row { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+.card {
+  border-radius: 8px; padding: 10px 14px; text-align: center;
+  border: 0.5px solid; cursor: pointer; transition: opacity 0.15s;
+  min-width: 120px; flex: 1; max-width: 200px;
+}
+.card:hover { opacity: 0.8; }
+.card-title { font-size: 13px; font-weight: 500; line-height: 1.3; }
+.card-sub { font-size: 11px; line-height: 1.3; margin-top: 3px; opacity: 0.75; }
+
+.c-gray-card { background: var(--surface-1); border-color: var(--border); }
+.c-gray-card .card-title { color: var(--text-primary); }
+.c-gray-card .card-sub { color: var(--text-secondary); }
+
+.c-teal-card { background: #E1F5EE; border-color: #0F6E56; }
+.c-teal-card .card-title { color: #085041; }
+.c-teal-card .card-sub { color: #0F6E56; }
+
+.c-purple-card { background: #EEEDFE; border-color: #534AB7; }
+.c-purple-card .card-title { color: #3C3489; }
+.c-purple-card .card-sub { color: #534AB7; }
+
+.c-coral-card { background: #FAECE7; border-color: #993C1D; }
+.c-coral-card .card-title { color: #712B13; }
+.c-coral-card .card-sub { color: #993C1D; }
+
+.c-amber-card { background: #FAEEDA; border-color: #854F0B; }
+.c-amber-card .card-title { color: #633806; }
+.c-amber-card .card-sub { color: #854F0B; }
+
+.c-green-card { background: #EAF3DE; border-color: #3B6D11; }
+.c-green-card .card-title { color: #27500A; }
+.c-green-card .card-sub { color: #3B6D11; }
+
+@media (prefers-color-scheme: dark) {
+  .c-teal-card { background: #085041; border-color: #5DCAA5; }
+  .c-teal-card .card-title { color: #9FE1CB; }
+  .c-teal-card .card-sub { color: #5DCAA5; }
+  .c-purple-card { background: #3C3489; border-color: #AFA9EC; }
+  .c-purple-card .card-title { color: #CECBF6; }
+  .c-purple-card .card-sub { color: #AFA9EC; }
+  .c-coral-card { background: #712B13; border-color: #F0997B; }
+  .c-coral-card .card-title { color: #F5C4B3; }
+  .c-coral-card .card-sub { color: #F0997B; }
+  .c-amber-card { background: #633806; border-color: #FAC775; }
+  .c-amber-card .card-title { color: #FAEEDA; }
+  .c-amber-card .card-sub { color: #FAC775; }
+  .c-green-card { background: #27500A; border-color: #97C459; }
+  .c-green-card .card-title { color: #C0DD97; }
+  .c-green-card .card-sub { color: #97C459; }
+}
+
+.arrow-down {
+  display: flex; justify-content: center; padding: 4px 0;
+  color: var(--text-muted); font-size: 18px; line-height: 1;
+}
+.container-box {
+  border: 1.5px dashed var(--border-strong); border-radius: 12px;
+  padding: 14px 12px 12px; position: relative;
+}
+.container-label {
+  position: absolute; top: -9px; left: 16px;
+  background: var(--surface-2); padding: 0 8px;
+  font-size: 12px; font-weight: 500; color: var(--text-secondary);
+}
+.phase-label {
+  font-size: 11px; color: var(--text-muted); margin-bottom: 6px;
+  padding-left: 2px; font-weight: 500;
+}
+.phase-tag {
+  display: inline-block; font-size: 10px; padding: 1px 6px;
+  border-radius: 4px; margin-left: 6px; font-weight: 400;
+}
+.tag-parallel { background: #E1F5EE; color: #0F6E56; }
+.tag-sequential { background: #FAEEDA; color: #854F0B; }
+@media (prefers-color-scheme: dark) {
+  .tag-parallel { background: #085041; color: #5DCAA5; }
+  .tag-sequential { background: #633806; color: #FAC775; }
+}
+
+.main-and-side { display: flex; gap: 10px; }
+.main-col { flex: 1; min-width: 0; }
+.side-col { width: 145px; flex-shrink: 0; display: flex; flex-direction: column; gap: 8px; justify-content: center; }
+
+.routing-row { display: flex; gap: 8px; align-items: stretch; }
+.routing-main { flex: 1; }
+.routing-side { width: 145px; flex-shrink: 0; display: flex; flex-direction: column; justify-content: center; }
+
+.fail-path {
+  border: 1px dashed; border-radius: 8px; padding: 8px 10px;
+  text-align: center; border-color: var(--border);
+}
+.fail-path .card-title { font-size: 12px; color: var(--text-secondary); font-weight: 500; }
+.fail-path .card-sub { font-size: 11px; color: var(--text-muted); }
+
+.arrow-label {
+  font-size: 10px; color: var(--text-muted); font-weight: 500;
+  text-transform: uppercase; letter-spacing: 0.3px;
+}
+.arrow-with-label { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 3px 0; }
+.feedback-line {
+  border-right: 1.5px dashed var(--border-strong);
+  position: absolute; right: -20px; top: 0; bottom: 0; width: 1px;
+}
+.legend { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 10px; padding: 8px 0 0; border-top: 0.5px solid var(--border); }
+.legend-item { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--text-secondary); }
+.legend-dot { width: 10px; height: 10px; border-radius: 3px; border: 0.5px solid; }
+</style>
+<h2 class="sr-only">Full architecture diagram of the AEO content enrichment platform showing data flow from ingestion through parallel and sequential processing, guardrails, human approval, and output.</h2>
+<div class="arch">
+
+<div class="section">
+  <div class="section-label">External data sources</div>
+  <div class="row">
+    <div class="card c-gray-card" onclick="sendPrompt('What data comes from a legacy PIM/SEO system for the AEO platform?')">
+      <div class="card-title">Legacy PIM / SEO</div>
+      <div class="card-sub">HTML meta tags, keywords, alt-text</div>
+    </div>
+    <div class="card c-gray-card" onclick="sendPrompt('How should customer reviews be ingested into the AEO platform?')">
+      <div class="card-title">Customer reviews</div>
+      <div class="card-sub">Raw review feeds, ratings</div>
+    </div>
+    <div class="card c-gray-card" onclick="sendPrompt('What design assets does the multi-modal tagger process?')">
+      <div class="card-title">Design assets</div>
+      <div class="card-sub">Lookbooks, creative copy</div>
+    </div>
+  </div>
+</div>
+
+<div class="arrow-down">↓</div>
+
+<div class="section">
+  <div class="section-label">UI layer</div>
+  <div class="row">
+    <div class="card c-gray-card" style="max-width:300px" onclick="sendPrompt('Describe the ingestion console UI for the AEO platform')">
+      <div class="card-title">Ingestion console</div>
+      <div class="card-sub">Product ID lookup, content multi-drop, trigger pipeline</div>
+    </div>
+  </div>
+</div>
+
+<div class="arrow-down">↓</div>
+
+<div class="section">
+  <div class="main-and-side">
+    <div class="main-col">
+      <div class="container-box">
+        <div class="container-label">LangGraph state machine</div>
+
+        <div class="phase-label">Phase 1 <span class="phase-tag tag-parallel">parallel</span></div>
+        <div class="row">
+          <div class="card c-teal-card" onclick="sendPrompt('Detail the SEO migrator node: what it takes in, what it outputs, and how it transforms legacy meta tags')">
+            <div class="card-title">SEO migrator</div>
+            <div class="card-sub">Meta → structured fields</div>
+          </div>
+          <div class="card c-teal-card" onclick="sendPrompt('Detail the review synthesizer node: how it processes raw reviews into sizing/fit/sentiment metrics')">
+            <div class="card-title">Review synthesizer</div>
+            <div class="card-sub">Reviews → fit/sizing facts</div>
+          </div>
+          <div class="card c-teal-card" onclick="sendPrompt('Detail the multi-modal tagger node: how it extracts aesthetic tags from design assets')">
+            <div class="card-title">Multi-modal tagger</div>
+            <div class="card-sub">Assets → style/aesthetic tags</div>
+          </div>
+        </div>
+
+        <div class="arrow-down" style="font-size:14px">↓ ↓ ↓ converge</div>
+
+        <div class="phase-label">Phase 2 <span class="phase-tag tag-sequential">sequential — needs phase 1</span></div>
+        <div class="row">
+          <div class="card c-teal-card" style="max-width:280px" onclick="sendPrompt('Why must the semantic gap finder run after Phase 1, and what does it check against?')">
+            <div class="card-title">Semantic gap finder</div>
+            <div class="card-sub">Audits P1 outputs → flags real gaps only</div>
+          </div>
+        </div>
+
+        <div class="arrow-down" style="font-size:14px">↓</div>
+
+        <div class="phase-label">Compilation</div>
+        <div class="row">
+          <div class="card c-teal-card" style="max-width:280px" onclick="sendPrompt('How does schema synthesis merge all node outputs into a single JSON-LD object?')">
+            <div class="card-title">Schema synthesis</div>
+            <div class="card-sub">Merge all → unified JSON-LD</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="side-col">
+      <div class="card c-purple-card" onclick="sendPrompt('How should the brand taxonomy RAG corpus be structured for the AEO platform?')">
+        <div class="card-title">Brand taxonomy</div>
+        <div class="card-sub">RAG grounding</div>
+      </div>
+      <div class="card c-purple-card" onclick="sendPrompt('What should the legal compliance matrix contain for the AEO guardrails?')">
+        <div class="card-title">Legal matrix</div>
+        <div class="card-sub">RAG grounding</div>
+      </div>
+      <div class="card c-purple-card" onclick="sendPrompt('How does the approved schema library work as few-shot examples for the AEO platform?')">
+        <div class="card-title">Schema library</div>
+        <div class="card-sub">Approved examples</div>
+      </div>
+      <div class="card c-purple-card" onclick="sendPrompt('How does the memory/preference store work across nodes in the AEO platform?')">
+        <div class="card-title">Preference store</div>
+        <div class="card-sub">Per-node memory</div>
+      </div>
+      <div style="font-size:10px;color:var(--text-muted);text-align:center;padding:2px">← retrieved into prompts</div>
+    </div>
+  </div>
+</div>
+
+<div class="arrow-down">↓</div>
+
+<div class="section">
+  <div class="section-label">Hybrid guardrail layer</div>
+  <div class="routing-row">
+    <div class="routing-main">
+      <div class="row">
+        <div class="card c-coral-card" onclick="sendPrompt('What deterministic checks should the AEO guardrail run? List specific regex, denylist, and PII patterns')">
+          <div class="card-title">Deterministic checks</div>
+          <div class="card-sub">PII, profanity, legal terms, superlatives</div>
+        </div>
+        <div class="card c-coral-card" onclick="sendPrompt('How should the LLM brand safety judge evaluate subtle messaging issues?')">
+          <div class="card-title">LLM brand judge</div>
+          <div class="card-sub">Tone, sentiment, hallucination detection</div>
+        </div>
+      </div>
+    </div>
+    <div class="routing-side">
+      <div class="fail-path" onclick="sendPrompt('How should the self-correction retry loop work when the guardrail fails?')">
+        <div class="card-title" style="color:var(--text-warning)">↻ Self-correct</div>
+        <div class="card-sub">On fail: retry 1× with violation feedback, then escalate</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="arrow-with-label">
+  <span class="arrow-label">pass</span> <span style="color:var(--text-muted)">↓</span>
+</div>
+
+<div class="section">
+  <div class="section-label">Human-in-the-loop</div>
+  <div class="row">
+    <div class="card c-amber-card" onclick="sendPrompt('Describe the merchandiser workbench UI: the dual-column layout with JSON-LD on left and insights on right')">
+      <div class="card-title">Merchandiser workbench</div>
+      <div class="card-sub">Side-by-side: JSON-LD + insights panel</div>
+    </div>
+    <div class="card c-amber-card" onclick="sendPrompt('Describe the control room UI: safety status, violation ledger, and override workflow')">
+      <div class="card-title">Control room</div>
+      <div class="card-sub">Audit, override, approve / reject</div>
+    </div>
+  </div>
+  <div style="font-size:10px;color:var(--text-muted);text-align:right;padding:4px 4px 0 0">corrections → saved to preference store ↑</div>
+</div>
+
+<div class="arrow-with-label">
+  <span class="arrow-label">approved</span> <span style="color:var(--text-muted)">↓</span>
+</div>
+
+<div class="section">
+  <div class="section-label">Output + persistence</div>
+  <div class="row">
+    <div class="card c-green-card" onclick="sendPrompt('What does the production database schema look like for the AEO platform?')">
+      <div class="card-title">Production database</div>
+      <div class="card-sub">Product records, audit trail, snapshots</div>
+    </div>
+    <div class="card c-green-card" onclick="sendPrompt('How is the approved JSON-LD deployed to the storefront headlessly?')">
+      <div class="card-title">JSON-LD → storefront</div>
+      <div class="card-sub">Headless render to product pages</div>
+    </div>
+  </div>
+</div>
+
+<div class="legend">
+  <div class="legend-item"><div class="legend-dot" style="background:#E1F5EE;border-color:#0F6E56"></div> Processing nodes</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#EEEDFE;border-color:#534AB7"></div> RAG / memory</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#FAECE7;border-color:#993C1D"></div> Safety / guardrails</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#FAEEDA;border-color:#854F0B"></div> Human review</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#EAF3DE;border-color:#3B6D11"></div> Output</div>
+</div>
+
+</div>

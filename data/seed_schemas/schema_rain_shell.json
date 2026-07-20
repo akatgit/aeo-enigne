@@ -1,0 +1,49 @@
+{
+  "@context": "https://schema.org",
+  "@type": "Product",
+  "name": "Summit Shield Rain Shell",
+  "description": "Ultralight 2.5-layer rain shell designed for fast-and-light hiking and travel. Packs into its own chest pocket. Fully seam-sealed with adjustable hood and cuffs.",
+  "brand": { "@type": "Brand", "name": "TrailCo" },
+  "category": "Outerwear > Jackets > Rain Jackets",
+  "material": "Recycled nylon ripstop with DWR coating",
+  "color": "Slate Blue",
+  "additionalProperty": [
+    {
+      "@type": "PropertyValue",
+      "name": "weatherSuitability",
+      "value": ["light rain", "wind", "mild temperatures"]
+    },
+    {
+      "@type": "PropertyValue",
+      "name": "occasionContext",
+      "value": ["hiking", "travel", "commuting", "everyday wear"]
+    },
+    {
+      "@type": "PropertyValue",
+      "name": "aestheticTags",
+      "value": ["minimalist", "technical", "streamlined"]
+    },
+    {
+      "@type": "PropertyValue",
+      "name": "sizingGuidance",
+      "value": "True to size. Accommodates a light base layer underneath.",
+      "description": "Based on 63 customer reviews"
+    },
+    {
+      "@type": "PropertyValue",
+      "name": "customerComfortScore",
+      "value": 4.4,
+      "description": "Aggregated from 63 reviews"
+    },
+    {
+      "@type": "PropertyValue",
+      "name": "careInstructions",
+      "value": "Machine wash cold, hang dry. Reapply DWR treatment after 20 washes."
+    }
+  ],
+  "review": {
+    "@type": "AggregateRating",
+    "ratingValue": 4.5,
+    "reviewCount": 63
+  }
+}
