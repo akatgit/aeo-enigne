@@ -1,11 +1,12 @@
 import { useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { approveRun, rerunPipeline, suggestFix } from '../api/client'
-import type { ApprovalDecision, GuardrailViolation, RunResponse } from '../api/types'
+import type { AiInferredField, ApprovalDecision, GuardrailViolation, InferredDecision, RunResponse } from '../api/types'
 import { DeliveryOptions } from '../components/DeliveryOptions'
 import { InfoTooltip } from '../components/InfoTooltip'
 import { JsonLdViewer } from '../components/JsonLdViewer'
 import { NavBar } from '../components/NavBar'
+import { SelfCorrectChangesCard } from '../components/SelfCorrectChangesCard'
 import { useRun } from '../hooks/useRun'
 import { getAtPath, stringifyValue } from '../utils/jsonPath'
 import { formatAbsoluteTime, formatRelativeTime } from '../utils/time'
@@ -56,12 +57,25 @@ export function ControlRoomScreen() {
   const [actionError, setActionError] = useState<string | null>(null)
   const [aiLoading, setAiLoading] = useState(false)
   const [aiError, setAiError] = useState<string | null>(null)
+  const [showCorrections, setShowCorrections] = useState(false)
   // Only one override editor is ever open at once (openIndex), but its AI
   // suggestion fetch is async — if the merchandiser cancels and opens a
   // *different* violation before the first request resolves, that stale
   // response must not overwrite the new editor's draft. openIndex itself
   // would be stale inside the async closure, so track it in a ref instead.
   const openIndexRef = useRef<number | null>(null)
+
+  // AI-inferred content section (Screen 3) — parallel to the violation
+  // editing state above rather than unified with it, since AI-inferred
+  // fields are keyed by property_name (a string), not a violations-array
+  // index. inferredDecisions is the source of truth both for the blocking
+  // Approve button and for what gets submitted as ApproveRequest's
+  // inferred_decisions; aiFieldEdits holds the corrected text for anything
+  // decided "edited" (mirrors `resolved` for violations).
+  const [inferredDecisions, setInferredDecisions] = useState<Record<string, InferredDecision>>({})
+  const [aiFieldEdits, setAiFieldEdits] = useState<Record<string, string>>({})
+  const [openAiField, setOpenAiField] = useState<string | null>(null)
+  const openAiFieldRef = useRef<string | null>(null)
 
   // useRun() only fetches once on mount — approveRun()/rerunPipeline() both
   // hand back the fully updated run in their response, so that's applied
@@ -108,6 +122,26 @@ export function ControlRoomScreen() {
   const criticalCount = violations.filter((v) => v.severity === 'critical').length
   const moderateCount = violations.filter((v) => v.severity === 'moderate').length
 
+  // Surfaced regardless of guardrail outcome (see api/main.py's
+  // get_run_endpoint docstring) — an ungrounded LLM inference needs review
+  // whether or not it happened to also trip a guardrail. Approve stays
+  // disabled until every one of these has a decision.
+  const aiInferredFields = run.ai_inferred_fields ?? []
+  const unhandledAiFields = aiInferredFields.filter((f) => !inferredDecisions[f.property_name])
+  const allAiFieldsHandled = unhandledAiFields.length === 0
+  const openAiFieldData = aiInferredFields.find((f) => f.property_name === openAiField) ?? null
+
+  // additionalProperty entries aren't indexed by name in the schema itself
+  // — this resolves an AI-inferred field's property_name to the same
+  // "$.additionalProperty[N].value" convention guardrails/deterministic.py's
+  // _iter_text_fields uses, so its edits reuse get_at_path/set_at_path
+  // exactly like a violation fix does.
+  function aiFieldPath(propertyName: string): string {
+    const props = (jsonld as { additionalProperty?: Array<{ name?: string }> }).additionalProperty ?? []
+    const index = props.findIndex((p) => p?.name === propertyName)
+    return `$.additionalProperty[${index}].value`
+  }
+
   function openOverride(index: number) {
     const violation = violations[index]
     const original = resolved[index] ?? stringifyValue(getAtPath(jsonld, violation.field_path))
@@ -115,6 +149,9 @@ export function ControlRoomScreen() {
     setAiError(null)
     setOpenIndex(index)
     openIndexRef.current = index
+    // Only one override editor at a time — close any open AI-inferred one.
+    setOpenAiField(null)
+    openAiFieldRef.current = null
   }
 
   function cancelOverride() {
@@ -158,16 +195,80 @@ export function ControlRoomScreen() {
     requestAiSuggestion(index)
   }
 
+  function openAiOverride(field: AiInferredField) {
+    const original = aiFieldEdits[field.property_name] ?? field.value
+    setDraft(original)
+    setAiError(null)
+    setOpenAiField(field.property_name)
+    openAiFieldRef.current = field.property_name
+    // Only one override editor at a time — close any open violation one.
+    setOpenIndex(null)
+    openIndexRef.current = null
+  }
+
+  function cancelAiOverride() {
+    setOpenAiField(null)
+    openAiFieldRef.current = null
+  }
+
+  function applyAiFix() {
+    if (openAiField === null || !draft.trim()) return
+    setAiFieldEdits((prev) => ({ ...prev, [openAiField]: draft }))
+    setInferredDecisions((prev) => ({ ...prev, [openAiField]: 'edited' }))
+    setOpenAiField(null)
+    openAiFieldRef.current = null
+  }
+
+  async function requestAiSuggestionForField(field: AiInferredField) {
+    const propertyName = field.property_name
+    setAiLoading(true)
+    setAiError(null)
+    try {
+      const res = await suggestFix(run.run_id, {
+        field_path: aiFieldPath(propertyName),
+        check_type: 'ai_inferred',
+        description:
+          'AI-inferred content — no source data existed for this originally; verify or correct it ' +
+          "against the product's actual raw inputs rather than the current text.",
+      })
+      if (openAiFieldRef.current !== propertyName) return // editor moved on — discard this response
+      if (res.suggested) {
+        setDraft(res.suggested)
+      } else {
+        setAiError('AI suggestion unavailable right now — edit the text manually instead.')
+      }
+    } catch (err) {
+      if (openAiFieldRef.current !== propertyName) return
+      setAiError(err instanceof Error ? err.message : 'Failed to get an AI suggestion.')
+    } finally {
+      if (openAiFieldRef.current === propertyName) setAiLoading(false)
+    }
+  }
+
+  function removeAiField(propertyName: string) {
+    setInferredDecisions((prev) => ({ ...prev, [propertyName]: 'removed' }))
+  }
+
+  function confirmAiField(propertyName: string) {
+    setInferredDecisions((prev) => ({ ...prev, [propertyName]: 'confirmed' }))
+  }
+
   async function submitApproval() {
     setSubmitting(true)
     setActionError(null)
     try {
-      const edits = Object.entries(resolved).map(([indexStr, corrected]) => {
+      const violationEdits = Object.entries(resolved).map(([indexStr, corrected]) => {
         const violation = violations[Number(indexStr)]
         return { field_path: violation.field_path, corrected, check_type: violation.check_type }
       })
+      const aiFieldEditPayload = Object.entries(aiFieldEdits).map(([propertyName, corrected]) => ({
+        field_path: aiFieldPath(propertyName), corrected, check_type: 'ai_inferred',
+      }))
+      const edits = [...violationEdits, ...aiFieldEditPayload]
       const decision: ApprovalDecision = edits.length > 0 ? 'override' : 'approved'
-      const updated = await approveRun(run.run_id, { decision, user_id: 'merchandiser_01', edits })
+      const updated = await approveRun(run.run_id, {
+        decision, user_id: 'merchandiser_01', edits, inferred_decisions: inferredDecisions,
+      })
       setRunOverride(updated)
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Failed to submit this decision.')
@@ -258,7 +359,17 @@ export function ControlRoomScreen() {
                   <i className="ti ti-list-check" /> Violation ledger
                 </div>
                 {violations.length === 0 ? (
-                  <div className="gap-text">No guardrail violations on this run.</div>
+                  <div className="gap-text">
+                    No guardrail violations on this run.
+                    {run.retry_count > 0 && (run.pre_correct_violations?.length ?? 0) > 0 && (
+                      <>
+                        {' '}
+                        {run.pre_correct_violations!.length} violation
+                        {run.pre_correct_violations!.length === 1 ? '' : 's'} found before self-correct — see
+                        "Self-correct changes" below for what was fixed.
+                      </>
+                    )}
+                  </div>
                 ) : (
                   <table className="viol-table">
                     <thead>
@@ -312,6 +423,35 @@ export function ControlRoomScreen() {
                 )}
               </div>
 
+              {run.retry_count > 0 && (
+                <div>
+                  <div className="section-label" style={{ justifyContent: 'space-between' }}>
+                    <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                      <i className="ti ti-sparkles" /> Self-correct changes
+                    </span>
+                    <button
+                      className="btn-sm btn-sm-outline"
+                      type="button"
+                      onClick={() => setShowCorrections((v) => !v)}
+                    >
+                      {showCorrections ? 'Hide' : 'View'}
+                    </button>
+                  </div>
+                  {showCorrections && <SelfCorrectChangesCard changes={run.self_correct_changes ?? []} />}
+                </div>
+              )}
+
+              {aiInferredFields.length > 0 && (
+                <AiInferredSection
+                  fields={aiInferredFields}
+                  decisions={inferredDecisions}
+                  edits={aiFieldEdits}
+                  onEdit={openAiOverride}
+                  onRemove={removeAiField}
+                  onConfirm={confirmAiField}
+                />
+              )}
+
               {openIndex !== null && (
                 <OverrideEditor
                   violation={violations[openIndex]}
@@ -324,6 +464,24 @@ export function ControlRoomScreen() {
                   onCancel={cancelOverride}
                   onApply={applyFix}
                   onSuggestAi={() => requestAiSuggestion(openIndex)}
+                />
+              )}
+
+              {openAiFieldData && (
+                <OverrideEditor
+                  violation={{
+                    field_path: aiFieldPath(openAiFieldData.property_name), check_type: 'ai_inferred',
+                    description: 'AI-inferred content, not from source data', severity: 'advisory',
+                  }}
+                  original={aiFieldEdits[openAiFieldData.property_name] ?? openAiFieldData.value}
+                  draft={draft}
+                  category={run.category}
+                  aiLoading={aiLoading}
+                  aiError={aiError}
+                  onDraftChange={setDraft}
+                  onCancel={cancelAiOverride}
+                  onApply={applyAiFix}
+                  onSuggestAi={() => requestAiSuggestionForField(openAiFieldData)}
                 />
               )}
             </>
@@ -342,15 +500,119 @@ export function ControlRoomScreen() {
               <button className="btn-danger-o" type="button" disabled={submitting} onClick={() => setRejecting(true)}>
                 <i className="ti ti-x" style={{ fontSize: 14 }} /> Reject
               </button>
-              <button className="btn-success" type="button" disabled={submitting} onClick={submitApproval}>
-                <i className="ti ti-check" style={{ fontSize: 14 }} />
-                {submitting ? 'Submitting...' : 'Approve and publish'}
-              </button>
+              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
+                <button
+                  className="btn-success"
+                  type="button"
+                  disabled={submitting || !allAiFieldsHandled}
+                  onClick={submitApproval}
+                >
+                  <i className="ti ti-check" style={{ fontSize: 14 }} />
+                  {submitting ? 'Submitting...' : 'Approve and publish'}
+                </button>
+                {!allAiFieldsHandled && (
+                  <span className="gap-text">Review all AI-inferred content above before approving.</span>
+                )}
+              </div>
             </div>
           )}
         </div>
       </div>
     </>
+  )
+}
+
+// Human-readable phrase per gap_type, purely for the explanatory sentence
+// ("...because no {phrase} existed in your input data") — presentational
+// only, distinct from schema_synthesis_skill.py's _gap_type_to_property()
+// (which maps to the schema PROPERTY name, not a description).
+const AI_INFERRED_GAP_LABEL: Record<string, string> = {
+  care_instructions: 'care instructions',
+  body_type_fit: 'body type guidance',
+  styling_suggestions: 'styling suggestions',
+  seasonal_relevance: 'seasonal relevance information',
+  durability_longevity: 'durability information',
+}
+
+function AiInferredSection({
+  fields,
+  decisions,
+  edits,
+  onEdit,
+  onRemove,
+  onConfirm,
+}: {
+  fields: AiInferredField[]
+  decisions: Record<string, InferredDecision>
+  edits: Record<string, string>
+  onEdit: (field: AiInferredField) => void
+  onRemove: (propertyName: string) => void
+  onConfirm: (propertyName: string) => void
+}) {
+  return (
+    <div>
+      <div className="section-label">
+        <i className="ti ti-alert-triangle" style={{ color: 'var(--warn)' }} /> AI-inferred content — verify before
+        publishing
+      </div>
+      {fields.map((field) => {
+        const decision = decisions[field.property_name]
+        const label = AI_INFERRED_GAP_LABEL[field.gap_type] ?? 'this information'
+        return (
+          <div className={`ai-inferred-card${decision ? ' decided' : ''}`} key={field.property_name}>
+            <div className="ai-inferred-header">
+              {decision === 'confirmed' ? (
+                <span className="ai-inferred-badge verified">
+                  <i className="ti ti-circle-check" style={{ fontSize: 11 }} /> Verified
+                </span>
+              ) : (
+                <span className="ai-inferred-badge">
+                  <i className="ti ti-alert-triangle" style={{ fontSize: 11 }} /> AI-inferred
+                </span>
+              )}
+              <span className="viol-rule">{field.property_name}</span>
+              <span className="gap-text">— AI-inferred, not from source data</span>
+            </div>
+
+            <div className="ai-inferred-value">"{decision === 'edited' ? edits[field.property_name] : field.value}"</div>
+
+            {!decision && (
+              <div className="gap-text" style={{ marginBottom: 10 }}>
+                This was generated by AI because no {label} existed in your input data. It may not be accurate for
+                this product.
+              </div>
+            )}
+            {decision === 'edited' && <div className="gap-text">Edited by merchandiser — saved for approval.</div>}
+            {decision === 'removed' && <div className="gap-text">Removed — will not be published.</div>}
+            {decision === 'confirmed' && (
+              <div className="gap-text">Confirmed accurate by merchandiser — no change to the schema.</div>
+            )}
+
+            {!decision && (
+              <div className="override-actions" style={{ justifyContent: 'flex-start', marginTop: 10 }}>
+                <button className="btn-sm btn-sm-outline" type="button" onClick={() => onEdit(field)}>
+                  <i className="ti ti-edit" style={{ fontSize: 12 }} /> Edit
+                </button>
+                <button
+                  className="btn-sm btn-sm-outline"
+                  type="button"
+                  onClick={() => onRemove(field.property_name)}
+                >
+                  <i className="ti ti-trash" style={{ fontSize: 12 }} /> Remove from schema
+                </button>
+                <button
+                  className="btn-sm btn-sm-outline"
+                  type="button"
+                  onClick={() => onConfirm(field.property_name)}
+                >
+                  <i className="ti ti-check" style={{ fontSize: 12 }} /> Confirm as correct
+                </button>
+              </div>
+            )}
+          </div>
+        )
+      })}
+    </div>
   )
 }
 

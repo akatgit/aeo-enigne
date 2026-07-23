@@ -153,6 +153,8 @@ def save_enrichment_run(product_id: str, state: dict) -> Optional[str]:
                 guardrail_status=state.get("guardrail_status") or "pending",
                 guardrail_violations=state.get("guardrail_violations") or [],
                 retry_count=state.get("retry_count", 0),
+                pre_correct_violations=state.get("pre_correct_violations"),
+                self_correct_changes=state.get("self_correct_changes"),
                 status=status,
             )
             if status in ("approved", "rejected"):
@@ -179,10 +181,14 @@ def save_approval(
     *,
     approved_schema: Optional[dict] = None,
     notes: Optional[str] = None,
+    inferred_decisions: Optional[dict] = None,
 ) -> str:
     """Record a human decision on an enrichment run and roll it up onto the
     run itself (status + completed_at), so get_run_history() reflects the
-    outcome without re-joining approvals. Returns the new approval's id."""
+    outcome without re-joining approvals. inferred_decisions is Control
+    Room's per-field confirmed/edited/removed disposition on the
+    AI-inferred content section — see api/main.py's approve_run_endpoint.
+    Returns the new approval's id."""
     if decision not in _VALID_DECISIONS:
         raise ValueError(f"decision must be one of {sorted(_VALID_DECISIONS)}, got {decision!r}.")
 
@@ -199,6 +205,7 @@ def save_approval(
             approved_schema=approved_schema,
             approved_by=user_id,
             notes=notes,
+            inferred_decisions=inferred_decisions,
         )
         session.add(approval)
 
@@ -252,6 +259,8 @@ def get_run(run_id: str) -> Optional[dict]:
             "guardrail_status": run.guardrail_status,
             "guardrail_violations": run.guardrail_violations,
             "retry_count": run.retry_count,
+            "pre_correct_violations": run.pre_correct_violations,
+            "self_correct_changes": run.self_correct_changes,
             "status": run.status,
             "created_at": _iso(run.created_at),
             "completed_at": _iso(run.completed_at),
@@ -261,6 +270,7 @@ def get_run(run_id: str) -> Optional[dict]:
                 "notes": latest_approval.notes,
                 "human_edits": latest_approval.human_edits,
                 "approved_schema": latest_approval.approved_schema,
+                "inferred_decisions": latest_approval.inferred_decisions,
                 "created_at": _iso(latest_approval.created_at),
             } if latest_approval else None,
         }
@@ -279,8 +289,8 @@ def get_run_history(product_id: str) -> list[dict]:
     Includes every Phase 1/2/3 output (migrated_fields, review_insights,
     multimodal_tags, semantic_gaps, generated_schema) — not just the schema
     — so the History screen's "View JSON-LD" / "View insights" /
-    "View violations" expanders can render straight from this one payload
-    with no follow-up fetch per run."""
+    "View violations" / "View self-correct changes" expanders can render
+    straight from this one payload with no follow-up fetch per run."""
     with get_session() as session:
         product = session.execute(
             select(Product).where(Product.product_id == product_id)
@@ -310,6 +320,8 @@ def get_run_history(product_id: str) -> list[dict]:
                 "guardrail_status": run.guardrail_status,
                 "guardrail_violations": run.guardrail_violations,
                 "retry_count": run.retry_count,
+                "pre_correct_violations": run.pre_correct_violations,
+                "self_correct_changes": run.self_correct_changes,
                 "generated_schema": run.generated_schema,
                 "created_at": _iso(run.created_at),
                 "completed_at": _iso(run.completed_at),
@@ -319,6 +331,7 @@ def get_run_history(product_id: str) -> list[dict]:
                         "decision": a.decision,
                         "human_edits": a.human_edits,
                         "approved_schema": a.approved_schema,
+                        "inferred_decisions": a.inferred_decisions,
                         "approved_by": a.approved_by,
                         "notes": a.notes,
                         "created_at": _iso(a.created_at),

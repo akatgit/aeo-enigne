@@ -1,23 +1,36 @@
 """
-Gap Finder Skill — Deterministic coverage map building.
-The LLM is ONLY called to generate natural-language fill suggestions for identified gaps.
+Gap Finder Skill — LLM-first coverage assessment, code-owned severity/structure.
 
-Safety net: an intent satisfied by a list-backed field (e.g. weather_mentions,
-wear_contexts) with exactly one item is real but thin coverage — not a hard
-gap, but not the strong signal a merchandiser should trust as "handled" either.
-Those get downgraded from a plain "covered" to a "nice_to_have" gap entry
-(already_covered_by explains why) so they surface in the gaps panel as a
-suggestion to strengthen rather than disappearing entirely.
+Whether an intent is COVERED or a GAP now takes real language understanding
+— code's old field-presence checks couldn't tell that "DWR coating" implies
+weather suitability without an explicit weather field, or that a review
+saying "wore it to work with a button-down" answers occasion_context without
+the literal word "office". The LLM assesses coverage per intent (see
+build_llm_context()); code still owns everything structural and
+deterministic: the intent checklist itself, severity rules
+(severity_if_missing), the gap dict shape, coverage_summary counting, and
+(unchanged) suggested_fill generation.
+
+Two LLM round trips happen per run, orchestrated by graph/nodes.py's
+gap_finder_node (like self_correct_node, this one deviates from the plain
+3-step pattern): first the coverage assessment (build_llm_context() /
+postprocess() here), then — only for gaps severity rules marked
+critical/moderate — the existing suggested_fill generation
+(build_fill_context() / apply_fill_suggestions() here, unchanged logic from
+before this refactor, just renamed so the method names don't collide).
 """
 import logging
-import re
 from typing import Optional
 
 logger = logging.getLogger(__name__)
 
 
 # ── Conversational intent checklist ──
-# Each intent defines what fields/data satisfies it
+# description is what goes to the LLM for coverage assessment;
+# severity_if_missing is the deterministic rule code applies to a "gap"
+# verdict. The other per-intent keys (satisfied_by, text_keywords, etc.)
+# are no longer read by any code path — coverage is the LLM's call now —
+# but are kept here rather than stripped out.
 INTENT_CHECKLIST = {
     "weather_suitability": {
         "description": "Can I wear this in rain/cold/heat?",
@@ -97,10 +110,12 @@ INTENT_CHECKLIST = {
     },
 }
 
+_VALID_STATUSES = {"covered", "gap", "weakly_covered"}
+
 
 class GapFinderSkill:
-    """Deterministic coverage map builder.
-    Checks Phase 1 outputs against the intent checklist using code logic."""
+    """LLM assesses coverage per intent; code owns the checklist, severity
+    rules, gap structure, and coverage counting — see module docstring."""
 
     def preprocess(
         self,
@@ -109,94 +124,149 @@ class GapFinderSkill:
         multimodal_tags: list | None,
         raw_product_description: str = "",
     ) -> dict:
-        """Build a coverage map by checking which intents are already satisfied.
-        Pure code — no LLM needed."""
+        """Collect Phase 1 outputs and the intent list for the LLM to assess
+        against. No coverage decision happens here — that requires reading
+        meaning, not just checking field presence, so it's the LLM's job
+        now (see build_llm_context())."""
 
-        migrated = migrated_fields or {}
-        reviews = review_insights or {}
-        tags = multimodal_tags or []
-        combined_text = f"{raw_product_description} {migrated.get('description', '')}"
+        p1_outputs = {
+            "migrated_fields": migrated_fields or {},
+            "review_insights": review_insights or {},
+            "multimodal_tags": multimodal_tags or [],
+        }
+        intent_list = {key: spec["description"] for key, spec in INTENT_CHECKLIST.items()}
+
+        return {
+            "p1_outputs": p1_outputs,
+            "intent_list": intent_list,
+            "raw_product_description": raw_product_description or "",
+            # Always True: there are always 10 intents to assess, and
+            # assessing them is now entirely the LLM's job — there's no
+            # code-only path that resolves any of them on its own anymore.
+            "needs_llm": True,
+        }
+
+    def build_llm_context(self, preprocessed: dict, taxonomy_context: str, memory_context: str) -> Optional[str]:
+        """Coverage-assessment prompt: for each of the 10 conversational
+        intents, ask the LLM whether Phase 1 outputs + the product
+        description cover it — checking MEANING, not just field presence."""
+
+        if not preprocessed["needs_llm"]:
+            return None
+
+        intents_block = "\n".join(
+            f"- {key}: {desc}" for key, desc in preprocessed["intent_list"].items()
+        )
+
+        prompt = f"""Here are outputs from 3 extraction nodes and the product description.
+For EACH of these {len(preprocessed['intent_list'])} intents, determine if it's COVERED or a GAP.
+Check MEANING not just field presence — e.g. "DWR coating" implies weather
+suitability even without an explicit weather field, and a review mentioning
+wearing the product to work implies occasion_context even without the word
+"office".
+
+INTENTS:
+{intents_block}
+
+EXTRACTION NODE OUTPUTS:
+- migrated_fields: {preprocessed['p1_outputs']['migrated_fields']}
+- review_insights: {preprocessed['p1_outputs']['review_insights']}
+- multimodal_tags: {preprocessed['p1_outputs']['multimodal_tags']}
+
+PRODUCT DESCRIPTION:
+{preprocessed['raw_product_description'][:500]}
+
+BRAND TERMINOLOGY:
+{taxonomy_context}
+
+PAST GAP CORRECTIONS:
+{memory_context}
+
+For each intent, decide one status:
+- "covered": clearly addressed by the data above, directly or by clear implication
+- "weakly_covered": touched on, but thin (e.g. a single passing mention) — real
+  signal, but not strong enough to call fully answered
+- "gap": not addressed at all, even by implication
+
+Respond with ONLY valid JSON, one entry per intent:
+[{{"intent": "string", "status": "covered|gap|weakly_covered"}}]"""
+        return prompt
+
+    def postprocess(self, preprocessed: dict, llm_output: Optional[list] = None) -> list:
+        """Apply code's severity rules (deterministic, from
+        INTENT_CHECKLIST) to the LLM's coverage assessment and build the
+        gaps list. An intent the LLM didn't return a valid verdict for
+        (missing response, malformed item, unrecognized status) defaults to
+        "gap" at its checklist severity — never silently treated as
+        covered, since that would hide a real gap from a merchandiser."""
+
+        status_by_intent = {}
+        if isinstance(llm_output, list):
+            for item in llm_output:
+                if not isinstance(item, dict):
+                    continue
+                intent = item.get("intent")
+                status = item.get("status")
+                if intent in INTENT_CHECKLIST and status in _VALID_STATUSES:
+                    status_by_intent[intent] = status
+
+        missing = [k for k in INTENT_CHECKLIST if k not in status_by_intent]
+        if missing:
+            logger.warning(
+                "gap_finder: no valid coverage verdict for %s; defaulting to 'gap'.", missing,
+            )
 
         covered = []
         gaps = []
-
         for intent_key, intent_spec in INTENT_CHECKLIST.items():
-            is_covered = False
-            thin_note = None
+            status = status_by_intent.get(intent_key, "gap")
 
-            # ── Check structured field satisfaction ──
-            for source, field in intent_spec.get("satisfied_by", []):
-                data = self._get_source_data(source, migrated, reviews, tags)
-                if self._field_is_populated(data, field, tags):
-                    is_covered = True
-                    thin_note = self._thin_coverage_note(source, field, data)
-                    break
-
-            # ── Check text keyword satisfaction ──
-            if not is_covered and "text_keywords" in intent_spec:
-                for kw in intent_spec["text_keywords"]:
-                    if self._keyword_in_text(kw, combined_text):
-                        is_covered = True
-                        break
-
-            # ── Check weather keyword satisfaction ──
-            if not is_covered and "weather_keywords" in intent_spec:
-                for kw in intent_spec["weather_keywords"]:
-                    if self._keyword_in_text(kw, combined_text):
-                        is_covered = True
-                        break
-
-            if is_covered:
+            if status == "covered":
                 covered.append(intent_key)
-                # ── Safety net: thin coverage ──
-                # Genuinely covered (don't add a hard gap), but weak enough
-                # to flag as a suggestion to strengthen rather than silently
-                # treating it as fully handled.
-                if thin_note:
-                    logger.warning(
-                        "[SAFETY NET] gap_finder: %s is covered but thin (%s). "
-                        "Downgrading to a nice_to_have suggestion.", intent_key, thin_note,
-                    )
-                    gaps.append({
-                        "gap_type": intent_key,
-                        "description": intent_spec["description"],
-                        "severity": "nice_to_have",
-                        "suggested_fill": None,
-                        "already_covered_by": thin_note,
-                    })
-            else:
+                continue
+
+            if status == "weakly_covered":
+                covered.append(intent_key)
+                gaps.append({
+                    "gap_type": intent_key,
+                    "description": intent_spec["description"],
+                    "severity": "nice_to_have",
+                    "suggested_fill": None,
+                    "already_covered_by": "weakly covered by available data — consider strengthening",
+                })
+            else:  # "gap"
                 gaps.append({
                     "gap_type": intent_key,
                     "description": intent_spec["description"],
                     "severity": intent_spec["severity_if_missing"],
-                    "suggested_fill": None,  # LLM fills this
+                    "suggested_fill": None,  # filled by apply_fill_suggestions() when severe enough
                     "already_covered_by": None,
                 })
 
-        return {
-            "covered_intents": covered,
-            "gaps": gaps,
-            "coverage_summary": {
-                "total_intents_checked": len(INTENT_CHECKLIST),
-                "covered": len(covered),
-                "gaps_found": len(gaps),
-            },
-            # Must match what build_llm_context() actually fills (critical AND
-            # moderate gaps) — gating on critical-only here would silently skip
-            # the LLM call for a product with only moderate gaps, leaving them
-            # with suggested_fill=None even though build_llm_context is built
-            # to handle them.
-            "needs_llm": any(g["severity"] in ("critical", "moderate") for g in gaps),
+        # Stashed onto preprocessed (mutated in place) rather than returned
+        # directly — postprocess()'s return type is the gaps list itself
+        # (semantic_gaps' actual shape, see schema_synthesis_skill.py), so
+        # this is the only place get_coverage_summary(preprocessed) can
+        # still find it.
+        preprocessed["covered_intents"] = covered
+        preprocessed["coverage_summary"] = {
+            "total_intents_checked": len(INTENT_CHECKLIST),
+            "covered": len(covered),
+            "gaps_found": len(gaps),
         }
 
-    def build_llm_context(
-        self, preprocessed: dict, taxonomy_context: str, memory_context: str,
-        raw_product_description: str = ""
-    ) -> Optional[str]:
-        """Build a MINIMAL prompt. The LLM only generates suggested_fill text
-        for critical and moderate gaps. It does NOT decide what is a gap."""
+        return gaps
 
-        critical_and_moderate = [g for g in preprocessed["gaps"] if g["severity"] in ("critical", "moderate")]
+    def build_fill_context(
+        self, gaps: list, taxonomy_context: str, memory_context: str,
+        raw_product_description: str = "",
+    ) -> Optional[str]:
+        """Unchanged suggested_fill prompt (previously this skill's
+        build_llm_context()) — the LLM only writes fill text for gaps code
+        already decided are critical/moderate; it does not re-decide
+        anything about what is or isn't a gap."""
+
+        critical_and_moderate = [g for g in gaps if g["severity"] in ("critical", "moderate")]
 
         if not critical_and_moderate:
             return None
@@ -231,10 +301,9 @@ Respond with ONLY valid JSON:
 [{{"gap_type": "string", "suggested_fill": "string or null"}}]"""
         return prompt
 
-    def postprocess(self, preprocessed: dict, llm_output: Optional[list] = None) -> list:
-        """Merge code-identified gaps with LLM-generated fill suggestions."""
-
-        gaps = preprocessed["gaps"]
+    def apply_fill_suggestions(self, gaps: list, llm_output: Optional[list] = None) -> list:
+        """Unchanged merge logic (previously this skill's postprocess()):
+        merge LLM-generated fill suggestions into the code-built gaps list."""
 
         # call_llm() falls back to returning the raw response text when it
         # doesn't parse as JSON (needed for schema_synthesis's plain-text
@@ -254,53 +323,7 @@ Respond with ONLY valid JSON:
         return gaps
 
     def get_coverage_summary(self, preprocessed: dict) -> dict:
-        """Return the coverage summary for the insights panel."""
+        """Return the coverage summary for the insights panel. Only
+        populated after postprocess() has run against this same preprocessed
+        dict — see the note in postprocess()."""
         return preprocessed["coverage_summary"]
-
-    def _keyword_in_text(self, keyword: str, text: str) -> bool:
-        """Word-boundary keyword match. Plain substring matching would let
-        e.g. 'heat' match inside 'Heather Gray' and falsely mark a gap covered."""
-        return re.search(rf"\b{re.escape(keyword.lower())}\b", text.lower()) is not None
-
-    def _thin_coverage_note(self, source: str, field: str, data) -> Optional[str]:
-        """Flag list-backed coverage of exactly 1 item as thin — e.g.
-        weather_mentions or wear_contexts with a single entry is real
-        signal, but weak enough a merchandiser should see it as a
-        suggestion to strengthen rather than a fully answered intent.
-        Non-list satisfaction (a populated string, or an _any_*_tag flag)
-        isn't "thin" in a countable sense, so only list fields are checked."""
-        if isinstance(data, dict):
-            val = data.get(field)
-            if isinstance(val, list) and len(val) == 1:
-                return f"{source}.{field} has only 1 mention ({val[0]!r}) — consider strengthening"
-        return None
-
-    def _get_source_data(self, source: str, migrated: dict, reviews: dict, tags: list):
-        if source == "migrated_fields":
-            return migrated
-        elif source == "review_insights":
-            return reviews
-        elif source == "multimodal_tags":
-            return tags
-        return {}
-
-    def _field_is_populated(self, data, field: str, tags: list) -> bool:
-        """Check if a field has meaningful data."""
-        if field == "_any_tag":
-            return len(tags) > 0
-        if field == "_any_occasion_tag":
-            return any(t.get("category") == "occasion" for t in tags)
-        if field == "_any_season_tag":
-            return any(t.get("category") in ("season", "weather") for t in tags)
-
-        if isinstance(data, dict):
-            val = data.get(field)
-            if val is None:
-                return False
-            if isinstance(val, (list, dict)):
-                return len(val) > 0
-            if isinstance(val, (int, float)):
-                return val > 0
-            if isinstance(val, str):
-                return len(val.strip()) > 0
-        return False

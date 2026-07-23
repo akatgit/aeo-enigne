@@ -12,7 +12,7 @@ from .deterministic import (
     PASS1_CHECK_TYPES,
 )
 from .llm_judge import run_llm_judge, build_source_summary, load_brand_voice_context
-from .self_correct import apply_code_fixes, run_llm_fix
+from .self_correct import apply_code_fixes, run_llm_fix, compute_schema_diff
 
 __all__ = [
     "run_deterministic_checks",
@@ -30,4 +30,5 @@ __all__ = [
     "load_brand_voice_context",
     "apply_code_fixes",
     "run_llm_fix",
+    "compute_schema_diff",
 ]

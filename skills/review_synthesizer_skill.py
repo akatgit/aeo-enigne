@@ -1,20 +1,26 @@
 """
 Review Synthesizer Skill — Deterministic review parsing and metrics.
-The LLM is ONLY called to summarize wear contexts, generate guidance text,
-and identify praise/concern themes.
+The LLM is called to summarize wear contexts and weather conditions,
+generate guidance text, and identify praise/concern themes.
 
 Sentiment is star-rating based (5/4 -> positive, 3 -> neutral, 2/1 ->
 negative; unrated reviews are skipped, not guessed at) — a direct,
 authoritative signal with no ambiguous case, unlike the word-counting it
 replaced, so it has no safety net and the LLM never touches it.
 
-Safety net: code extraction is otherwise always primary, but sizing/wear
-context/weather can each independently flag itself for a narrow LLM
-fallback assist when extraction found suspiciously little despite the raw
-text clearly containing relevant language — see the needs_llm_*_assist
-flags in preprocess(), the SAFETY NET TASKS section build_llm_context()
-assembles from them, and postprocess()'s source="code" vs
-source="llm_fallback" tagging on the affected fields.
+Wear context and weather extraction are LLM-only (see build_llm_context()'s
+tasks 4/5) — regex here could only ever catch literal keyword mentions
+("hiking"), not the intent behind a phrase like "scrambled up the trail" or
+"kept me dry", so there's no code-computed fallback for these two and no
+safety net gating them; they're requested whenever the general LLM tasks
+run (needs_llm_general) same as sizing guidance text/comfort score/themes.
+
+Safety net: code extraction is otherwise always primary, but sizing can
+independently flag itself for a narrow LLM fallback assist when extraction
+found suspiciously little despite the raw text clearly containing relevant
+language — see needs_llm_sizing_assist in preprocess(), the SAFETY NET TASKS
+section build_llm_context() assembles from it, and postprocess()'s
+source="code" vs source="llm_fallback" tagging on sizing_fit.
 """
 import logging
 import re
@@ -67,31 +73,6 @@ NEGATIVE_WORDS = {
     "faded", "fading", "stained", "defective",
 }
 
-# ── Wear context patterns ──
-WEAR_CONTEXT_PATTERNS = {
-    "hiking": r"hik(?:e|ing|ed)",
-    "commuting": r"commut(?:e|ing|ed)|bike\s+commute",
-    "travel": r"travel(?:ing|ed)?|trip|vacation|backpack(?:ing)?",
-    "everyday wear": r"every\s?day|daily|casual|regular",
-    "office": r"office|work|business|professional|presentation",
-    "outdoor": r"outdoor|trail|mountain|nature",
-    "gym / workout": r"gym|workout|training|exercise|run(?:ning)?",
-    "date night": r"date|dinner|evening|restaurant",
-    "weekend errands": r"errands?|weekend|saturday|sunday",
-}
-
-# ── Weather patterns ──
-# \b-bounded — without it "heat" matches inside "overheat" ("...breathes well
-# enough that I don't overheat", a review about ventilation, not weather),
-# false-positiving a "heat" mention into weather_mentions.
-WEATHER_PATTERNS = {
-    "rain": r"\brain(?:y|ing)?\b|\bdownpour\b|\bdrizzle\b|\bwet\b",
-    "snow": r"\bsnow(?:y|ing)?\b|\bsleet\b",
-    "wind": r"\bwind(?:y)?\b|\bgust\b",
-    "cold": r"\bcold\b|\bfreezing\b|\bwinter\b|\bfrost\b",
-    "heat": r"\bheat\b|\bhot\b|\bhumid(?:ity)?\b|\bwarm\b|\bsummer\b|\d+°F",
-}
-
 # ── PII patterns for flagging ──
 PII_PATTERNS = [
     (r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", "email"),
@@ -107,11 +88,6 @@ PII_PATTERNS = [
 # above): a false-positive trigger just means one unnecessary/no-op LLM
 # call, but a missed trigger means a real gap silently ships uncaught.
 SIZING_HINT_WORDS = ["size", "fit", "large", "small", "tight", "big", "snug", "roomy", "loose"]
-WEAR_CONTEXT_HINT_WORDS = ["wore", "wearing", "use it for", "great for", "perfect for", "took it to"]
-WEATHER_HINT_WORDS = [
-    "weather", "rain", "snow", "cold", "warm", "hot", "wind", "wet", "dry",
-    "storm", "degrees",
-]
 
 
 def _text_contains_any(text: str, phrases: list) -> bool:
@@ -141,15 +117,12 @@ class ReviewSynthesizerSkill:
                     "citations": [],
                 },
                 "sentiment": {"positive": 0.0, "neutral": 0.0, "negative": 0.0},
-                "wear_contexts": [],
-                "weather_mentions": [],
                 "flagged_pii": [],
-                # No text at all -> nothing for a safety net to detect a hint
-                # keyword in, so every flag stays False (never fires on null input).
+                # No text at all -> nothing for the sizing safety net to
+                # detect a hint keyword in, so it stays False (never fires
+                # on null input).
                 "needs_llm_general": False,
                 "needs_llm_sizing_assist": False,
-                "needs_llm_context_assist": False,
-                "needs_llm_weather_assist": False,
                 "needs_llm": False,
             }
 
@@ -237,41 +210,13 @@ class ReviewSynthesizerSkill:
         else:
             sentiment = {"positive": 0.0, "neutral": 0.0, "negative": 0.0}
 
-        # ── Step 7: Extract wear contexts ──
-        contexts_found = set()
-        for r in reviews:
-            for ctx, pat in WEAR_CONTEXT_PATTERNS.items():
-                if re.search(pat, r["text"], re.IGNORECASE):
-                    contexts_found.add(ctx)
+        # Wear contexts and weather mentions are LLM-only now (see
+        # build_llm_context()'s tasks 4/5 and postprocess) — regex can only
+        # catch literal keywords, not the intent behind a paraphrase like
+        # "scrambled up the trail" or "kept me dry", so code no longer
+        # computes them here at all.
 
-        # ── Safety net: wear context ──
-        needs_llm_context_assist = (
-            not contexts_found and _text_contains_any(raw_reviews, WEAR_CONTEXT_HINT_WORDS)
-        )
-        if needs_llm_context_assist:
-            logger.warning(
-                "[SAFETY NET] review_synthesizer: no wear contexts matched but "
-                "usage language detected. Flagging for LLM fallback."
-            )
-
-        # ── Step 8: Extract weather mentions ──
-        weather_found = set()
-        for r in reviews:
-            for wthr, pat in WEATHER_PATTERNS.items():
-                if re.search(pat, r["text"], re.IGNORECASE):
-                    weather_found.add(wthr)
-
-        # ── Safety net: weather ──
-        needs_llm_weather_assist = (
-            not weather_found and _text_contains_any(raw_reviews, WEATHER_HINT_WORDS)
-        )
-        if needs_llm_weather_assist:
-            logger.warning(
-                "[SAFETY NET] review_synthesizer: no weather mentions matched but "
-                "weather-related language detected. Flagging for LLM fallback."
-            )
-
-        # ── Step 9: Scan for PII ──
+        # ── Step 7: Scan for PII ──
         flagged_pii = []
         for r in reviews:
             for pat, pii_type in PII_PATTERNS:
@@ -279,19 +224,20 @@ class ReviewSynthesizerSkill:
                     flagged_pii.append({"type": pii_type, "value": match.group(0), "review_index": r["index"]})
 
         # Praise/concern themes are LLM-only now (see build_llm_context's
-        # task 4 and postprocess) — code no longer computes them; word
+        # tasks and postprocess) — code no longer computes them; word
         # frequency over a fixed vocabulary was a weak proxy for "themes"
         # (e.g. "great" isn't a product aspect), and the LLM can name actual
         # aspects ("packability", "zipper durability") directly.
 
         # needs_llm_general gates the "always" summarization tasks (sizing
-        # guidance prose, comfort score, durability, praise/concern themes)
-        # — enough review volume to be worth summarizing. The safety nets
-        # are independent of volume (even a single thin review can trip
-        # one), and each is scoped to only its own narrow fallback question
-        # in build_llm_context() — see that method's SAFETY NET TASKS
-        # section. needs_llm (what graph/nodes.py checks to decide whether
-        # to call the LLM at all) is the OR of every reason to call it.
+        # guidance prose, comfort score, durability, wear contexts, weather
+        # mentions, praise/concern themes) — enough review volume to be
+        # worth summarizing. The sizing safety net is independent of volume
+        # (even a single thin review can trip it), and is scoped to only its
+        # own narrow fallback question in build_llm_context() — see that
+        # method's SAFETY NET TASKS section. needs_llm (what graph/nodes.py
+        # checks to decide whether to call the LLM at all) is the OR of
+        # every reason to call it.
         needs_llm_general = len(reviews) >= 3
         return {
             "parsed_reviews": reviews,
@@ -310,38 +256,28 @@ class ReviewSynthesizerSkill:
                 "citations": sizing_citations[:5],
             },
             "sentiment": sentiment,
-            "wear_contexts": sorted(contexts_found),
-            "weather_mentions": sorted(weather_found),
             "flagged_pii": flagged_pii,
             "needs_llm_general": needs_llm_general,
             "needs_llm_sizing_assist": needs_llm_sizing_assist,
-            "needs_llm_context_assist": needs_llm_context_assist,
-            "needs_llm_weather_assist": needs_llm_weather_assist,
-            "needs_llm": (
-                needs_llm_general
-                or needs_llm_sizing_assist
-                or needs_llm_context_assist
-                or needs_llm_weather_assist
-            ),
+            "needs_llm": needs_llm_general or needs_llm_sizing_assist,
         }
 
     def build_llm_context(self, preprocessed: dict, taxonomy_context: str, memory_context: str) -> Optional[str]:
         """Build a FOCUSED prompt from two independent sources of LLM work:
         the "always" general tasks (sizing guidance prose, comfort score,
-        durability — gated on needs_llm_general, real review volume to
-        summarize) and the safety-net fallback subtasks (gated on each
-        needs_llm_*_assist flag from preprocess()). Only the tasks that are
-        actually needed get added — a run with just one safety net firing
-        and too few reviews for the general tasks sends a prompt asking
-        ONLY for that one fallback, not the full task list."""
+        durability, wear contexts, weather mentions, praise/concern themes —
+        gated on needs_llm_general, real review volume to summarize) and the
+        sizing safety-net fallback subtask (gated on needs_llm_sizing_assist
+        from preprocess()). Only the tasks that are actually needed get
+        added — a run with just the sizing safety net firing and too few
+        reviews for the general tasks sends a prompt asking ONLY for that
+        one fallback, not the full task list."""
 
         if not preprocessed["needs_llm"]:
             return None
 
         general_needed = preprocessed.get("needs_llm_general", False)
         sizing_assist = preprocessed.get("needs_llm_sizing_assist", False)
-        context_assist = preprocessed.get("needs_llm_context_assist", False)
-        weather_assist = preprocessed.get("needs_llm_weather_assist", False)
 
         tasks = []
         response_fields = []
@@ -352,7 +288,13 @@ class ReviewSynthesizerSkill:
                 '"Runs 0.5 sizes large. Consider sizing down if between sizes.")\n'
                 "2. Estimate a comfort score (1-5) based on review language (praise vs concerns about comfort)\n"
                 "3. Count durability-related mentions and summarize briefly\n"
-                "4. Identify top 2-3 praise themes and top 1-2 concern themes from the reviews. "
+                "4. Extract all activities/occasions reviewers mention (e.g. hiking, commuting, "
+                "travel, date night, gym). Understand intent — \"scrambled up the trail\" means "
+                "hiking, \"wore it to brunch\" means everyday/dining.\n"
+                "5. Extract all weather conditions mentioned (e.g. rain, snow, wind, heat). "
+                "Understand implication — \"kept me dry\" means rain, \"Scottish autumn\" means "
+                "cold+rain.\n"
+                "6. Identify top 2-3 praise themes and top 1-2 concern themes from the reviews. "
                 "A theme is a specific product aspect customers mention (e.g., \"packability\", "
                 "\"waterproofing\", \"zipper durability\"). Not generic words like \"great\" or \"bad\" — "
                 "and prefer the specific complaint/compliment actually in the text over a broad "
@@ -366,6 +308,8 @@ class ReviewSynthesizerSkill:
                 '  "durability_mentions": 0,',
                 '  "durability_summary": "string",',
                 '  "flagged_claims": ["string"],',
+                '  "wear_contexts": ["string"],',
+                '  "weather_mentions": ["string"],',
                 '  "praise_themes": ["string"],',
                 '  "concern_themes": ["string"],',
             ])
@@ -379,18 +323,6 @@ class ReviewSynthesizerSkill:
             response_fields.append(
                 '  "sizing_fallback": {"direction": "runs_large|runs_small|true_to_size", "magnitude": "string"},'
             )
-        if context_assist:
-            safety_net_tasks.append(
-                "- Code found no wear contexts but usage language exists. Extract what "
-                "activities/occasions reviewers mention."
-            )
-            response_fields.append('  "wear_contexts_fallback": ["string"],')
-        if weather_assist:
-            safety_net_tasks.append(
-                "- Code found no weather mentions but weather-related language exists. "
-                "Extract what weather conditions reviewers mention."
-            )
-            response_fields.append('  "weather_mentions_fallback": ["string"],')
 
         if safety_net_tasks:
             tasks.append(
@@ -410,8 +342,6 @@ PRE-CALCULATED METRICS (trust these, do not override):
 - Sizing direction: {preprocessed['sizing_signals']['direction']} ({preprocessed['sizing_signals']['magnitude']})
 - Sizing confidence: {preprocessed['sizing_signals']['confidence']}
 - Sentiment: {preprocessed['sentiment']}
-- Wear contexts found: {preprocessed['wear_contexts']}
-- Weather mentions: {preprocessed['weather_mentions']}
 
 YOUR TASKS:
 {chr(10).join(tasks)}
@@ -434,14 +364,15 @@ Respond with ONLY valid JSON:
     _SIZING_DIRECTIONS = {"runs_large", "runs_small", "true_to_size"}
 
     def postprocess(self, preprocessed: dict, llm_output: Optional[dict] = None) -> dict:
-        """Merge code-extracted metrics with LLM-generated text. Sizing/wear
-        context/weather stay code-authoritative EXCEPT when a safety net
-        flagged the field as code-empty, in which case the LLM's fallback
-        value is used and tagged source="llm_fallback" (vs source="code")
-        so the UI can show which data was code-verified vs LLM-estimated.
-        Sentiment is always code (star-rating based, no fallback path — see
-        preprocess()). Praise/concern themes are always LLM (source="llm")
-        — code no longer computes them at all."""
+        """Merge code-extracted metrics with LLM-generated text. Sizing
+        stays code-authoritative EXCEPT when the safety net flagged it as
+        code-empty, in which case the LLM's fallback value is used and
+        tagged source="llm_fallback" (vs source="code") so the UI can show
+        which data was code-verified vs LLM-estimated. Sentiment is always
+        code (star-rating based, no fallback path — see preprocess()). Wear
+        contexts, weather mentions, and praise/concern themes are always LLM
+        (source="llm") — code no longer computes any of them at all; with no
+        llm_output they come back as empty lists rather than guessed at."""
 
         sizing = preprocessed["sizing_signals"]
 
@@ -470,34 +401,20 @@ Respond with ONLY valid JSON:
         praise_themes = [t for t in praise_themes if isinstance(t, str) and t.strip()] if isinstance(praise_themes, list) else []
         concern_themes = [t for t in concern_themes if isinstance(t, str) and t.strip()] if isinstance(concern_themes, list) else []
 
-        wear_contexts = preprocessed["wear_contexts"]
-        wear_contexts_source = "code"
-        if preprocessed.get("needs_llm_context_assist") and isinstance(llm_output, dict):
-            fallback = llm_output.get("wear_contexts_fallback")
-            if isinstance(fallback, list):
-                fallback = [c for c in fallback if isinstance(c, str) and c.strip()]
-                if fallback:
-                    wear_contexts = fallback
-                    wear_contexts_source = "llm_fallback"
+        wear_contexts = llm_output.get("wear_contexts", []) if isinstance(llm_output, dict) else []
+        wear_contexts = [c for c in wear_contexts if isinstance(c, str) and c.strip()] if isinstance(wear_contexts, list) else []
 
-        weather_mentions = preprocessed["weather_mentions"]
-        weather_mentions_source = "code"
-        if preprocessed.get("needs_llm_weather_assist") and isinstance(llm_output, dict):
-            fallback = llm_output.get("weather_mentions_fallback")
-            if isinstance(fallback, list):
-                fallback = [w for w in fallback if isinstance(w, str) and w.strip()]
-                if fallback:
-                    weather_mentions = fallback
-                    weather_mentions_source = "llm_fallback"
+        weather_mentions = llm_output.get("weather_mentions", []) if isinstance(llm_output, dict) else []
+        weather_mentions = [w for w in weather_mentions if isinstance(w, str) and w.strip()] if isinstance(weather_mentions, list) else []
 
         result = {
             "sizing_fit": sizing_fit,
             "comfort_score": llm_output.get("comfort_score", 0) if llm_output else 0,
             "durability_mentions": llm_output.get("durability_mentions", 0) if llm_output else 0,
             "wear_contexts": wear_contexts,
-            "wear_contexts_source": wear_contexts_source,
+            "wear_contexts_source": "llm",
             "weather_mentions": weather_mentions,
-            "weather_mentions_source": weather_mentions_source,
+            "weather_mentions_source": "llm",
             "sentiment": sentiment,
             "key_praise_themes": praise_themes,
             "key_praise_themes_source": "llm",

@@ -47,7 +47,12 @@ CREATE TABLE enrichment_runs (
     guardrail_status        VARCHAR(20) NOT NULL DEFAULT 'pending',
     guardrail_violations    JSONB DEFAULT '[]'::jsonb,
     retry_count             INTEGER DEFAULT 0,
-    
+
+    -- Self-correct audit trail — NULL when self_correct_node never ran
+    -- (guardrails passed on the first try).
+    pre_correct_violations  JSONB,
+    self_correct_changes    JSONB,
+
     -- Pipeline status
     status                  VARCHAR(20) NOT NULL DEFAULT 'processing',
     -- Valid: 'processing' | 'review' | 'approved' | 'rejected'
@@ -76,6 +81,9 @@ CREATE TABLE approvals (
     approved_schema     JSONB,                  -- final JSON-LD (may differ from generated)
     approved_by         VARCHAR(100) NOT NULL,
     notes               TEXT,
+    -- Per-field disposition on Control Room's AI-inferred content section:
+    -- {property_name: "confirmed" | "edited" | "removed"}. NULL if none.
+    inferred_decisions  JSONB,
     created_at          TIMESTAMPTZ DEFAULT NOW(),
     
     CONSTRAINT chk_decision CHECK (decision IN ('approved', 'rejected', 'override'))

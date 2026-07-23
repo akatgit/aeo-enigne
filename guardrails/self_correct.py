@@ -11,8 +11,11 @@ Two steps, in order:
        hallucination). Called with ONLY the remaining violations, never the
        ones code already resolved for free.
 
-graph/nodes.py's self_correct_node wires these two steps together and
-increments retry_count — see that module for step 3.
+compute_schema_diff() is a third, separate piece: not a correction step
+itself, but the audit trail for what steps 1/2 together actually changed —
+see its own docstring. graph/nodes.py's self_correct_node wires all three
+together, increments retry_count, and persists the pre-correction violations
++ this diff onto the run (see that module for the full step list).
 """
 import json
 import re
@@ -22,7 +25,7 @@ from skills.review_synthesizer_skill import PII_PATTERNS
 from graph.llm import call_llm
 from prompts.templates import SELF_CORRECT_LLM
 
-from .deterministic import PROFANITY_DENYLIST, _load_legal_rules, _get_rule
+from .deterministic import PROFANITY_DENYLIST, _load_legal_rules, _get_rule, _iter_text_fields
 
 
 def _cleanup_whitespace(text: str) -> str:
@@ -87,3 +90,24 @@ def run_llm_fix(schema: dict, remaining_violations: list[dict]) -> Optional[dict
     if isinstance(response, dict) and response.get("@type"):
         return response
     return None
+
+
+def compute_schema_diff(before: dict, after: dict) -> list[dict]:
+    """Field-level audit trail of what apply_code_fixes()/run_llm_fix()
+    actually changed, restricted to text fields (same _iter_text_fields walk
+    Pass 1 uses, so field_path lines up with guardrail_violations' — e.g.
+    "$.description"). Walks the UNION of field paths present in `before` and
+    `after`, not just one side, so a field that got stripped down to nothing
+    (before had text, after is empty — _iter_text_fields skips empty strings)
+    still shows up as a change rather than silently disappearing. Only
+    entries whose text actually differs are included."""
+    before_fields = dict(_iter_text_fields(before))
+    after_fields = dict(_iter_text_fields(after))
+
+    changes = []
+    for field_path in dict.fromkeys([*before_fields, *after_fields]):
+        before_text = before_fields.get(field_path, "")
+        after_text = after_fields.get(field_path, "")
+        if before_text != after_text:
+            changes.append({"field_path": field_path, "before": before_text, "after": after_text})
+    return changes

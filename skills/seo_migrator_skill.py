@@ -1,282 +1,180 @@
 """
-SEO Migrator Skill — Deterministic pre/post-processing.
-The LLM is ONLY called for ambiguous field mappings that code can't resolve.
+SEO Migrator Skill — LLM-first extraction.
 
-Safety net: category is always flagged ambiguous when unmatched (a product
-always has SOME category, so it's always worth asking). material/color are
-narrower — only flagged when the raw text actually hints at one (see
-MATERIAL_HINT_WORDS/COLOR_HINT_WORDS) so a product description that never
-mentions material/color at all doesn't trigger a speculative LLM guess.
-postprocess() tags whichever of these three ended up LLM-resolved with
-source="llm_fallback" (vs "code") via material_source/color_source/
-category_source.
+Legacy SEO meta HTML is too inconsistent (duplicate tags, non-standard
+attributes, malformed markup, template placeholders) for regex to extract
+reliably — every pattern added to cover one merchant's markup broke on the
+next one's. Code's job here is narrower than in the other skills: decide
+whether there's anything to extract at all (preprocess), then validate
+whatever the LLM returns against the approved taxonomy (postprocess) so an
+invalid or hallucinated category/material/color never reaches the schema.
+Title cleanup (_clean_title) still runs in code — stripping brand suffixes
+and promotional words is a pure string operation, not an extraction
+decision.
 """
+import json
 import logging
 import re
+from pathlib import Path
 from typing import Optional
 
 logger = logging.getLogger(__name__)
 
+TAXONOMY_PATH = Path(__file__).resolve().parent.parent / "data" / "brand_taxonomy.json"
 
-# ── Known meta tag → Schema.org property mappings ──
-META_TAG_MAP = {
-    "title": "name",
-    "og:title": "name",
-    "description": "description",
-    "og:description": "description",
-    "keywords": "_keywords",
-    "og:type": "_og_type",
-    "og:image": "image",
-}
-
-# ── Keyword → Schema.org category patterns ──
-KEYWORD_CATEGORY_MAP = {
-    r"jacket|coat|parka|vest|windbreaker": "outerwear/jackets",
-    r"sneaker|shoe|boot|sandal|loafer": "footwear/sneakers",
-    r"dress|skirt|blouse": "tops/dresses",
-    r"jeans|trouser|shorts|pant": "bottoms/jeans",
-    r"t-?shirt|tee|hoodie|sweater": "tops/t-shirts",
-    r"backpack|bag|wallet|belt|hat": "accessories/bags",
-}
-
-# ── Material extraction patterns ──
-MATERIAL_PATTERNS = [
-    r"organic cotton", r"recycled polyester", r"merino wool", r"Tencel",
-    r"nylon ripstop", r"Gore-Tex", r"DWR[- ]coat(?:ed|ing)", r"Cordura",
-    r"canvas", r"full-grain leather", r"suede", r"vegan leather",
-    r"modal", r"linen", r"fleece", r"down fill", r"mesh", r"jersey",
-    r"cotton", r"polyester", r"nylon", r"wool", r"silk", r"elastane",
-]
-
-# ── Color extraction patterns ──
-COLOR_PATTERNS = [
-    r"Arctic White", r"Bone", r"Heather Gray", r"Charcoal",
-    r"Midnight Navy", r"Forest Green", r"Olive", r"Sage",
-    r"Rust", r"Burgundy", r"Terracotta", r"Sand", r"Camel",
-    r"Slate Blue", r"Dusty Rose", r"Black", r"Indigo",
-    r"(?:Navy|Green|Blue|Red|White|Gray|Brown|Pink|Orange|Yellow)",
-]
-
-# ── Safety-net hint words (heuristic trigger only — not used for extraction) ──
-MATERIAL_HINT_WORDS = ["made from", "made with", "crafted from", "constructed", "fabric", "material"]
-COLOR_HINT_WORDS = ["color", "colour", "available in", "comes in"]
+_CORE_FIELDS = ("name", "description", "category", "material", "color")
 
 
-def _text_contains_any(text: str, phrases: list) -> bool:
-    lowered = text.lower()
-    return any(phrase.lower() in lowered for phrase in phrases)
+def _load_taxonomy() -> dict:
+    return json.loads(TAXONOMY_PATH.read_text(encoding="utf-8"))
+
+
+def _valid_categories(taxonomy: dict) -> dict:
+    """{"outerwear/jackets" lowercased: canonical-cased} across every
+    parent/subcategory pair in the taxonomy."""
+    valid = {}
+    for parent, info in taxonomy.get("categories", {}).items():
+        for sub in info.get("subcategories", []):
+            combined = f"{parent}/{sub}"
+            valid[combined.lower()] = combined
+    return valid
+
+
+def _valid_terms(terms: list) -> dict:
+    return {t.lower(): t for t in terms if isinstance(t, str)}
+
+
+def _validate(value, valid_terms: dict) -> Optional[str]:
+    """value if it (case-insensitively) matches an approved taxonomy term,
+    else None — never passes an unapproved or hallucinated term through."""
+    if not isinstance(value, str) or not value.strip():
+        return None
+    return valid_terms.get(value.strip().lower())
+
+
+def _validate_material(value, valid_terms: dict) -> Optional[str]:
+    """Like _validate(), but material is allowed to be a comma-separated
+    list of approved terms (a product legitimately combining a shell fabric
+    and a coating, e.g. "recycled polyester, DWR-coated") — each part is
+    validated independently and only the approved ones survive, rather than
+    requiring the whole string to match a single taxonomy entry."""
+    if not isinstance(value, str) or not value.strip():
+        return None
+    matched = [valid_terms[p] for p in (part.strip().lower() for part in value.split(",")) if p in valid_terms]
+    return ", ".join(dict.fromkeys(matched)) or None
 
 
 class SEOMigratorSkill:
-    """Deterministic HTML parsing and field mapping.
-    Extracts everything possible without an LLM."""
+    """preprocess() decides whether there's SEO meta worth sending to the
+    LLM at all. The LLM does the actual field extraction — malformed HTML,
+    duplicate tags, and ambiguous category/material/color calls are exactly
+    the kind of judgment regex can't make reliably. postprocess() is the
+    enforcement layer: every taxonomy-governed field gets validated against
+    data/brand_taxonomy.json before it's allowed into migrated_fields."""
 
     def preprocess(self, raw_seo_meta: str, raw_product_description: str = "") -> dict:
-        """Parse HTML meta tags into structured fields using regex/patterns.
-        Returns what code CAN extract + what remains ambiguous for LLM."""
-
+        """No parsing here — just gate on whether there's anything to send
+        the LLM. Empty raw_seo_meta means an empty product listing, not
+        malformed input, so it's handled without a wasted LLM call."""
         if not raw_seo_meta or not raw_seo_meta.strip():
-            return {
-                "extracted_fields": {},
-                "unmapped_tags": [],
-                "ambiguous_fields": [],
-                "source_confidence": 0.0,
-                "needs_llm_category_assist": False,
-                "needs_llm_material_assist": False,
-                "needs_llm_color_assist": False,
-                "needs_llm": False,
-            }
-
-        extracted = {}
-        unmapped = []
-        ambiguous = []
-        combined_text = f"{raw_seo_meta} {raw_product_description}"
-
-        # ── Step 1: Parse title tag ──
-        title_match = re.search(r"<title>(.*?)</title>", raw_seo_meta, re.IGNORECASE | re.DOTALL)
-        if title_match:
-            extracted["name"] = self._clean_title(title_match.group(1).strip())
-
-        # ── Step 2: Parse meta tags ──
-        meta_pattern = r'<meta\s+(?:name|property)=["\']([^"\']+)["\']\s+content=["\']([^"\']*)["\']'
-        for match in re.finditer(meta_pattern, raw_seo_meta, re.IGNORECASE):
-            tag_name = match.group(1).lower()
-            tag_value = match.group(2).strip()
-            schema_prop = META_TAG_MAP.get(tag_name)
-            if schema_prop:
-                if schema_prop.startswith("_"):
-                    unmapped.append({"tag": tag_name, "value": tag_value})
-                elif schema_prop not in extracted:
-                    extracted[schema_prop] = tag_value
-            else:
-                unmapped.append({"tag": tag_name, "value": tag_value})
-
-        # ── Step 3: Parse alt text from images ──
-        alt_texts = re.findall(r'alt=["\']([^"\']+)["\']', raw_seo_meta, re.IGNORECASE)
-        if alt_texts:
-            extracted["_image_alt_texts"] = alt_texts
-
-        # ── Step 4: Extract category from keywords/description ──
-        keywords_text = extracted.get("_keywords", "") + " " + extracted.get("description", "")
-        for pattern, category in KEYWORD_CATEGORY_MAP.items():
-            if re.search(pattern, keywords_text, re.IGNORECASE):
-                extracted["category"] = category
-                break
-
-        # ── Step 5: Extract materials from combined text ──
-        materials_found = []
-        for pat in MATERIAL_PATTERNS:
-            if re.search(pat, combined_text, re.IGNORECASE):
-                materials_found.append(re.search(pat, combined_text, re.IGNORECASE).group(0))
-        if materials_found:
-            extracted["material"] = ", ".join(dict.fromkeys(materials_found))  # dedupe, preserve order
-
-        # ── Step 6: Extract colors from combined text ──
-        colors_found = []
-        for pat in COLOR_PATTERNS:
-            for m in re.finditer(pat, combined_text, re.IGNORECASE):
-                colors_found.append(m.group(0))
-        if colors_found:
-            extracted["color"] = colors_found[0]  # primary color
-            if len(colors_found) > 1:
-                extracted["_available_colors"] = list(dict.fromkeys(colors_found))
-
-        # ── Step 7: Calculate confidence ──
-        core_fields = ["name", "description", "category", "material", "color"]
-        filled = sum(1 for f in core_fields if f in extracted)
-        confidence = round(filled / len(core_fields), 2)
-
-        # ── Step 8: Identify what still needs LLM ──
-        # Category: a product always has SOME category, so an unmatched one
-        # always goes to the LLM (no hint-keyword gate needed).
-        needs_llm_category_assist = not extracted.get("category")
-        if needs_llm_category_assist:
-            ambiguous.append("category")
-
-        # An unresolved material is always worth an LLM attempt — same as
-        # category — regardless of whether hint words are present; unlike
-        # color (never previously LLM-resolved at all, see below), this is
-        # existing, depended-on behavior. needs_llm_material_assist stays a
-        # narrower *safety-net-specific* signal (hint words present, so
-        # regex almost certainly missed real material language rather than
-        # there being none) — used only to log and to annotate the prompt,
-        # not to decide whether material is ambiguous at all.
-        material_missing = not extracted.get("material")
-        needs_llm_material_assist = material_missing and _text_contains_any(combined_text, MATERIAL_HINT_WORDS)
-        if material_missing:
-            if needs_llm_material_assist:
-                logger.warning(
-                    "[SAFETY NET] seo_migrator: no material matched but material-related "
-                    "language detected. Flagging for LLM fallback."
-                )
-            ambiguous.append("material")
-
-        # ── Safety net: color ──
-        # Unlike category/material, color was never previously sent to the
-        # LLM at all (an unmatched color just stayed None). This is a new
-        # capability, gated on hint words so a description with no color
-        # language at all doesn't trigger a speculative LLM guess.
-        needs_llm_color_assist = (
-            not extracted.get("color") and _text_contains_any(combined_text, COLOR_HINT_WORDS)
-        )
-        if needs_llm_color_assist:
-            logger.warning(
-                "[SAFETY NET] seo_migrator: no color matched but color-related "
-                "language detected. Flagging for LLM fallback."
-            )
-            ambiguous.append("color")
+            return {"raw_html": "", "raw_description": raw_product_description or "", "needs_llm": False}
 
         return {
-            "extracted_fields": extracted,
-            "unmapped_tags": unmapped,
-            "ambiguous_fields": ambiguous,
-            "source_confidence": confidence,
-            "needs_llm_category_assist": needs_llm_category_assist,
-            "needs_llm_material_assist": needs_llm_material_assist,
-            "needs_llm_color_assist": needs_llm_color_assist,
-            "needs_llm": len(ambiguous) > 0,
+            "raw_html": raw_seo_meta,
+            "raw_description": raw_product_description or "",
+            "needs_llm": True,
         }
 
     def build_llm_context(self, preprocessed: dict, taxonomy_context: str) -> Optional[str]:
-        """Build a MINIMAL prompt for only the ambiguous fields — already
-        scoped to just what's needed, since ambiguous_fields only contains
-        category (always, when unmatched) and material/color (only when a
-        safety net found hint language code's patterns missed). Returns
-        None if no LLM call needed."""
-
+        """One extraction prompt — no code-extracted fields to avoid
+        re-deriving, unlike the other skills' prompts, since code no longer
+        extracts anything upstream of this call."""
         if not preprocessed["needs_llm"]:
             return None
 
-        ambiguous = preprocessed["ambiguous_fields"]
-        unmapped = preprocessed["unmapped_tags"]
+        prompt = f"""Extract product fields from this HTML. It may be malformed, have
+duplicate tags, or non-standard attributes — handle it gracefully rather than
+failing. Pick the BEST value if duplicates exist (e.g. two <title> tags, or a
+<meta name="description"> that disagrees with an og:description). Skip
+template placeholders (e.g. "{{PRODUCT_NAME}}", "Lorem ipsum", "TODO", "TBD")
+rather than extracting them as real values. Use ONLY taxonomy terms for
+category/material/color — if nothing in the taxonomy genuinely fits, omit
+that field rather than inventing or approximating one. category MUST be
+"parent/subcategory" (e.g. "outerwear/jackets", "footwear/sneakers") joining
+one of the taxonomy's category names with one of ITS OWN subcategories —
+never the subcategory alone. material may be a comma-separated list of
+approved terms if the product genuinely combines more than one (e.g. a shell
+fabric plus a coating) — each term must still come from the taxonomy.
 
-        safety_net_fields = [
-            f for f, flag in (
-                ("material", preprocessed.get("needs_llm_material_assist")),
-                ("color", preprocessed.get("needs_llm_color_assist")),
-            ) if flag
-        ]
-        safety_net_note = (
-            f"\nSAFETY NET: {safety_net_fields} were flagged because the text contains "
-            "related language code's patterns didn't match — extract them from context "
-            "rather than treating them as fully unknown.\n"
-            if safety_net_fields else ""
-        )
+RAW HTML:
+{preprocessed['raw_html']}
 
-        prompt = f"""Resolve these ambiguous product fields. Use ONLY terms from the taxonomy below.
-Respond with ONLY valid JSON mapping field names to values.
+PRODUCT DESCRIPTION (additional context, may be empty):
+{preprocessed['raw_description']}
 
-AMBIGUOUS FIELDS TO RESOLVE: {ambiguous}
-UNMAPPED SOURCE TAGS: {unmapped}
-ALREADY EXTRACTED: {preprocessed['extracted_fields']}
-{safety_net_note}
 APPROVED TAXONOMY:
 {taxonomy_context}
 
-Respond with JSON only: {{"field_name": "value", ...}}"""
+Respond with ONLY valid JSON:
+{{"name": "string", "description": "string", "category": "string", "material": "string", "color": "string", "confidence": 0.0}}"""
         return prompt
 
     def postprocess(self, preprocessed: dict, llm_output: Optional[dict] = None) -> dict:
-        """Merge deterministic extraction with LLM disambiguation.
-        Validate all fields against taxonomy. category/material/color are
-        plain strings (not wrapper dicts like review_synthesizer's
-        sizing_fit), so provenance is tracked via sibling *_source keys
-        instead of embedding it in the value itself — "llm_fallback" only
-        for a field that was ambiguous AND actually got filled by the LLM,
-        "code" otherwise (includes "never populated at all")."""
+        """Validate every taxonomy-governed field against
+        data/brand_taxonomy.json — an unapproved or hallucinated
+        category/material/color is dropped (None/"") rather than passed
+        through. source_confidence is the fraction of the 5 core fields
+        (name, description, category, material, color) that survived with a
+        real, valid value — same meaning as before, just computed from what
+        the LLM filled instead of what regex matched."""
+        llm_output = llm_output if isinstance(llm_output, dict) else {}
 
-        fields = dict(preprocessed["extracted_fields"])
+        taxonomy = _load_taxonomy()
+        valid_categories = _valid_categories(taxonomy)
+        valid_materials = _valid_terms(taxonomy.get("materials", {}).get("approved_terms", []))
+        valid_colors = _valid_terms(taxonomy.get("color_palette", {}).get("approved_color_names", []))
 
-        # Remove internal keys
-        internal_keys = [k for k in fields if k.startswith("_")]
-        metadata = {k: fields.pop(k) for k in internal_keys}
+        raw_name = llm_output.get("name")
+        name = self._clean_title(raw_name) if isinstance(raw_name, str) and raw_name.strip() else ""
 
-        # Merge LLM output if present
-        if llm_output:
-            for key, value in llm_output.items():
-                if key not in fields:  # don't override code-extracted values
-                    fields[key] = value
+        raw_description = llm_output.get("description")
+        description = raw_description.strip() if isinstance(raw_description, str) else ""
 
-        ambiguous = set(preprocessed["ambiguous_fields"])
+        category = _validate(llm_output.get("category"), valid_categories)
+        if llm_output.get("category") and not category:
+            logger.warning(
+                "seo_migrator: LLM category %r isn't in the approved taxonomy; dropping it.",
+                llm_output.get("category"),
+            )
 
-        def _source(field: str) -> str:
-            return "llm_fallback" if field in ambiguous and fields.get(field) else "code"
+        material = _validate_material(llm_output.get("material"), valid_materials)
+        if llm_output.get("material") and not material:
+            logger.warning(
+                "seo_migrator: LLM material %r isn't in the approved taxonomy; dropping it.",
+                llm_output.get("material"),
+            )
+
+        color = _validate(llm_output.get("color"), valid_colors)
+        if llm_output.get("color") and not color:
+            logger.warning(
+                "seo_migrator: LLM color %r isn't in the approved taxonomy; dropping it.",
+                llm_output.get("color"),
+            )
+
+        filled = sum(1 for v in (name, description, category, material, color) if v)
+        confidence = round(filled / len(_CORE_FIELDS), 2)
 
         return {
-            "title": fields.get("name", ""),
-            "description": fields.get("description", ""),
-            "category": fields.get("category", ""),
-            "category_source": _source("category"),
-            "material": fields.get("material"),
-            "material_source": _source("material"),
-            "color": fields.get("color"),
-            "color_source": _source("color"),
-            "brand_line": fields.get("brand_line"),
-            "additional_mapped_fields": {k: v for k, v in fields.items()
-                                          if k not in ("name", "description", "category", "material", "color", "brand_line")},
-            "unmapped_legacy_tags": [t["tag"] for t in preprocessed["unmapped_tags"]],
-            "source_confidence": preprocessed["source_confidence"],
-            "_metadata": metadata,
+            "title": name,
+            "description": description,
+            "category": category or "",
+            "category_source": "llm" if category else "unresolved",
+            "material": material,
+            "material_source": "llm" if material else "unresolved",
+            "color": color,
+            "color_source": "llm" if color else "unresolved",
+            "brand_line": None,
+            "source_confidence": confidence,
         }
 
     def _clean_title(self, raw_title: str) -> str:

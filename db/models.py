@@ -135,6 +135,12 @@ class EnrichmentRun(Base):
     guardrail_violations = Column(JSONVariant, default=list)
     retry_count = Column(Integer, default=0)
 
+    # Self-correct audit trail — NULL when self_correct_node never ran
+    # (guardrails passed on the first try). See graph/pipeline.py's AEOState
+    # docstring for why these can't just be derived from guardrail_violations.
+    pre_correct_violations = Column(JSONVariant)
+    self_correct_changes = Column(JSONVariant)
+
     # Pipeline status: 'processing' | 'review' | 'approved' | 'rejected'
     status = Column(String(20), nullable=False, default="processing")
 
@@ -165,6 +171,11 @@ class Approval(Base):
     approved_schema = Column(JSONVariant)            # final JSON-LD (may differ from generated)
     approved_by = Column(String(100), nullable=False)
     notes = Column(Text)
+    # Merchandiser's per-field disposition on Control Room's AI-inferred
+    # content section: {property_name: "confirmed" | "edited" | "removed"}.
+    # NULL when this approval had none (nothing AI-inferred was on the run,
+    # or it predates this feature).
+    inferred_decisions = Column(JSONVariant)
     created_at = Column(DateTime(timezone=True), default=_utcnow)
 
     run = relationship("EnrichmentRun", back_populates="approvals")

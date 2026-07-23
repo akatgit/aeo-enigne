@@ -8,7 +8,7 @@ through," since schema_synthesis's current output doesn't happen to contain
 it (see that file's module docstring for the full reasoning).
 """
 import guardrails.self_correct as self_correct_module
-from guardrails import apply_code_fixes, run_llm_fix, run_deterministic_checks
+from guardrails import apply_code_fixes, run_llm_fix, run_deterministic_checks, compute_schema_diff
 from graph.nodes import self_correct_node
 from graph.pipeline import route_after_guardrail
 
@@ -74,6 +74,48 @@ class TestApplyCodeFixes:
         apply_code_fixes(schema)
 
         assert schema["description"] == original_description
+
+
+class TestComputeSchemaDiff:
+    """compute_schema_diff() — the audit trail self_correct_node persists as
+    self_correct_changes, so Control Room/History can show what a retry
+    actually changed instead of just "no violations remain"."""
+
+    def test_changed_field_is_reported(self):
+        before = _leaky_schema("Way better than Nike.")
+        after = _leaky_schema("A comfortable everyday sneaker.")
+
+        changes = compute_schema_diff(before, after)
+
+        assert changes == [{
+            "field_path": "$.description", "before": "Way better than Nike.",
+            "after": "A comfortable everyday sneaker.",
+        }]
+
+    def test_unchanged_fields_are_excluded(self):
+        before = _leaky_schema("Way better than Nike.")
+        after = _leaky_schema("Way better than Nike.")
+
+        assert compute_schema_diff(before, after) == []
+
+    def test_field_stripped_to_empty_still_reported(self):
+        """apply_code_fixes() can strip a field down to "" — _iter_text_fields
+        skips empty strings entirely, so a naive "diff what's in `after`"
+        implementation would silently miss this real, meaningful change."""
+        before = _leaky_schema("Nike")
+        after = _leaky_schema("")
+
+        changes = compute_schema_diff(before, after)
+
+        assert changes == [{"field_path": "$.description", "before": "Nike", "after": ""}]
+
+    def test_multiple_changed_fields_all_reported(self):
+        before = {"@context": "https://schema.org", "@type": "Product", "name": "Nike killer", "description": "clean"}
+        after = {"@context": "https://schema.org", "@type": "Product", "name": "Great sneaker", "description": "clean"}
+
+        changes = compute_schema_diff(before, after)
+
+        assert changes == [{"field_path": "$.name", "before": "Nike killer", "after": "Great sneaker"}]
 
 
 class TestRunLlmFix:
@@ -151,6 +193,17 @@ class TestSelfCorrectNodeFullFlow:
         assert "doctor recommended" not in fixed_jsonld["description"].lower()
         assert "Nike" not in fixed_jsonld["description"]
 
+        # Audit trail: the ORIGINAL (pre-fix) violations survive on the
+        # result even though the schema itself is already corrected, and the
+        # diff shows the description actually changed with the right
+        # check_types attached.
+        assert result["pre_correct_violations"] == original_violations
+        description_change = next(c for c in result["self_correct_changes"] if c["field_path"] == "$.description")
+        assert description_change["before"] == leaky_description
+        assert description_change["after"] == fixed_jsonld["description"]
+        resolved_types = set(description_change["resolved_check_types"])
+        assert resolved_types == {v["check_type"] for v in original_violations if v["field_path"] == "$.description"}
+
     def test_test002_code_fixes_alone_when_llm_unavailable(self, get_product):
         """No LLM mock — real call_llm has no API key. Code fixes must still
         apply and be preserved in the output (falls back to the step-1 schema
@@ -182,6 +235,11 @@ class TestSelfCorrectNodeFullFlow:
         }
         result = self_correct_node(state)
         assert result["retry_count"] == 1
+        # Nothing was wrong and nothing changed — both audit-trail fields
+        # come back empty, not None, so downstream code never has to
+        # distinguish "ran with nothing to do" from "never ran".
+        assert result["pre_correct_violations"] == []
+        assert result["self_correct_changes"] == []
 
 
 class TestRetryCapEscalatesToHuman:

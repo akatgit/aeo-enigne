@@ -57,6 +57,7 @@ from graph.timing import run_pipeline_with_timing
 from guardrails import build_source_summary, get_at_path, load_brand_voice_context, set_at_path
 from memory import get_correction_counts_by_date, retrieve_preferences, save_correction
 from prompts.templates import SUGGEST_FIELD_FIX
+from skills.schema_synthesis_skill import SchemaSynthesisSkill
 
 logger = logging.getLogger(__name__)
 
@@ -87,14 +88,96 @@ app.add_middleware(
 )
 
 
+# Bound once against a throwaway instance — the method is pure (reads only
+# its gap_type argument and a local dict), so there's no per-call state to
+# re-create. Reusing schema_synthesis_skill.py's own mapping here (rather
+# than hardcoding a second copy) means this can never drift from what
+# Schema Synthesis actually writes to additionalProperty.
+_gap_type_to_property = SchemaSynthesisSkill()._gap_type_to_property
+
+
+def _annotate_gaps_with_filled_status(run: dict) -> dict:
+    """Cross-reference each semantic gap against generated_schema.jsonld's
+    additionalProperty array so the Workbench screen (Screen 2) can tell a
+    gap Schema Synthesis already filled apart from one still needing
+    attention, without re-parsing the JSON-LD client-side. A gap is
+    "filled" only if BOTH its mapped property name shows up in
+    additionalProperty AND it actually has a suggested_fill — a gap_type
+    with no property mapping (e.g. weather_suitability) can never be
+    "filled" this way, matching schema_synthesis_skill.py's own gap-filling
+    logic (only the 5 mapped gap_types ever get written there at all).
+    Mutates and returns `run` in place — safe here since get_run() builds a
+    fresh dict from a fresh DB read every call, never a cached/shared one."""
+    gaps = run.get("semantic_gaps") or []
+    if not gaps:
+        return run
+
+    jsonld = (run.get("generated_schema") or {}).get("jsonld") or {}
+    filled_property_names = {
+        prop.get("name") for prop in jsonld.get("additionalProperty") or [] if isinstance(prop, dict)
+    }
+
+    for gap in gaps:
+        prop_name = _gap_type_to_property(gap.get("gap_type"))
+        gap["filled"] = bool(prop_name) and prop_name in filled_property_names and gap.get("suggested_fill") is not None
+
+    return run
+
+
+def _build_ai_inferred_fields(run: dict) -> list[dict]:
+    """Every additionalProperty entry that exists ONLY because an LLM
+    inferred it to fill a gap — never sourced from the merchant's actual
+    input data — for Control Room's "AI-inferred content" section (Screen
+    3). Same cross-reference as _annotate_gaps_with_filled_status(), just
+    projected into the shape that section needs instead of annotating the
+    gaps themselves. `value` is read from the CURRENT additionalProperty
+    entry (not the gap's own suggested_fill) since self_correct_node can
+    rewrite additionalProperty text after Schema Synthesis first wrote it —
+    this must reflect what's actually in the schema being reviewed.
+    `verified` is always False here: this describes a not-yet-decided run,
+    and whether a field has since been confirmed/edited/removed is
+    per-approval-decision state the frontend tracks locally until it's
+    submitted via POST /api/approve's inferred_decisions."""
+    gaps = run.get("semantic_gaps") or []
+    if not gaps:
+        return []
+
+    jsonld = (run.get("generated_schema") or {}).get("jsonld") or {}
+    properties_by_name = {
+        prop.get("name"): prop for prop in jsonld.get("additionalProperty") or [] if isinstance(prop, dict)
+    }
+
+    fields = []
+    for gap in gaps:
+        if gap.get("suggested_fill") is None:
+            continue
+        prop_name = _gap_type_to_property(gap.get("gap_type"))
+        prop = properties_by_name.get(prop_name) if prop_name else None
+        if prop is None:
+            continue
+        fields.append({
+            "gap_type": gap["gap_type"],
+            "property_name": prop_name,
+            "value": prop.get("value"),
+            "source": "ai_inferred",
+            "verified": False,
+        })
+    return fields
+
+
 @app.get("/api/run/{run_id}")
 def get_run_endpoint(run_id: str) -> dict:
     """Returns the full pipeline run — see UI_DESIGN_SPEC.md's Screen 2 data
-    mapping table for how each field feeds the Workbench screen. 404 if
-    run_id doesn't exist."""
+    mapping table for how each field feeds the Workbench screen. Also feeds
+    Control Room (Screen 3): ai_inferred_fields drives the "AI-inferred
+    content" section there, surfaced regardless of guardrail outcome since
+    an ungrounded LLM inference is a review concern independent of whether
+    it happened to also trip a guardrail. 404 if run_id doesn't exist."""
     run = get_run(run_id)
     if run is None:
         raise HTTPException(status_code=404, detail=f"No enrichment run found for run_id={run_id!r}.")
+    run = _annotate_gaps_with_filled_status(run)
+    run["ai_inferred_fields"] = _build_ai_inferred_fields(run)
     return run
 
 
@@ -114,11 +197,22 @@ class ApprovalEditInput(BaseModel):
     check_type: str = ""
 
 
+_VALID_INFERRED_DECISIONS = {"confirmed", "edited", "removed"}
+
+
 class ApproveRequest(BaseModel):
     decision: str
     user_id: str = "merchandiser_01"
     edits: list[ApprovalEditInput] = Field(default_factory=list)
     notes: str | None = None  # required (frontend-enforced) rejection reason when decision="rejected"
+    # Keyed by additionalProperty name (e.g. "careInstructions"), one entry
+    # per ai_inferred_fields item GET /api/run/{run_id} returned — the
+    # merchandiser's per-field disposition on Control Room's "AI-inferred
+    # content" section. "edited" fields also show up in `edits` above (the
+    # property_name's field_path resolves the same way any other edit
+    # does); this dict is what distinguishes "edited" from "confirmed"
+    # verbatim, and drives "removed" stripping the property outright.
+    inferred_decisions: dict[str, str] = Field(default_factory=dict)
 
 
 @app.post("/api/approve/{run_id}")
@@ -130,12 +224,26 @@ def approve_run_endpoint(run_id: str, payload: ApproveRequest) -> dict:
     produced the schema being corrected) so future schema_synthesis runs for
     the same category retrieve it as a few-shot example — see
     memory/preference_store.py's retrieve_preferences and
-    graph/nodes.py's schema_synthesis_node. 404 if run_id doesn't exist, 400
-    for a malformed decision or an edit whose field_path isn't in this run's
-    schema."""
+    graph/nodes.py's schema_synthesis_node. Also processes inferred_decisions
+    — Control Room's AI-inferred content section (see _build_ai_inferred_fields):
+    a "removed" property is stripped from approved_jsonld.additionalProperty
+    entirely (better no care instructions than wrong ones); "edited" needs no
+    action here beyond what `edits` already does (same field_path mechanism);
+    "confirmed" changes nothing about the schema, only gets logged + persisted
+    as a human-verification record. 404 if run_id doesn't exist, 400 for a
+    malformed decision, an unrecognized inferred_decisions value, or an edit
+    whose field_path isn't in this run's schema."""
     run = get_run(run_id)
     if run is None:
         raise HTTPException(status_code=404, detail=f"No enrichment run found for run_id={run_id!r}.")
+
+    invalid_decisions = set(payload.inferred_decisions.values()) - _VALID_INFERRED_DECISIONS
+    if invalid_decisions:
+        raise HTTPException(
+            status_code=400,
+            detail=f"inferred_decisions values must be one of {sorted(_VALID_INFERRED_DECISIONS)}, "
+                   f"got {sorted(invalid_decisions)}.",
+        )
 
     jsonld = (run.get("generated_schema") or {}).get("jsonld") or {}
     approved_jsonld = copy.deepcopy(jsonld)
@@ -167,8 +275,24 @@ def approve_run_endpoint(run_id: str, payload: ApproveRequest) -> dict:
                     run_id, edit.field_path, exc_info=True,
                 )
 
+    removed_property_names = {
+        prop_name for prop_name, decision in payload.inferred_decisions.items() if decision == "removed"
+    }
+    if removed_property_names:
+        approved_jsonld["additionalProperty"] = [
+            prop for prop in approved_jsonld.get("additionalProperty") or []
+            if not (isinstance(prop, dict) and prop.get("name") in removed_property_names)
+        ]
+
+    for prop_name, decision in payload.inferred_decisions.items():
+        if decision == "confirmed":
+            logger.info(
+                "run_id=%s: AI-inferred property %r confirmed correct by %s.",
+                run_id, prop_name, payload.user_id,
+            )
+
     approved_schema = None
-    if edits_payload:
+    if edits_payload or removed_property_names:
         approved_schema = dict(run["generated_schema"])
         approved_schema["jsonld"] = approved_jsonld
 
@@ -176,6 +300,7 @@ def approve_run_endpoint(run_id: str, payload: ApproveRequest) -> dict:
         save_approval(
             run_id, payload.decision, edits_payload or None, payload.user_id,
             approved_schema=approved_schema, notes=payload.notes,
+            inferred_decisions=payload.inferred_decisions or None,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

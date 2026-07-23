@@ -16,11 +16,21 @@ Two things are being verified, kept deliberately separate:
    of llm_output. That's checked by monkeypatching graph.nodes.call_llm with
    a fake response and diffing against the no-LLM run.
 """
+import json
+from pathlib import Path
+
 import pytest
 
 from skills import ReviewSynthesizerSkill
 from graph import nodes as nodes_module
 from graph.nodes import review_synthesizer_node
+
+SAMPLE_PRODUCTS = {
+    p["product_id"]: p
+    for p in json.loads(
+        (Path(__file__).resolve().parent.parent / "data" / "sample_products.json").read_text(encoding="utf-8")
+    )["products"]
+}
 
 
 def test_test001_preprocess_metrics_without_any_llm(get_product):
@@ -169,12 +179,13 @@ class TestLLMAddsProseWithoutChangingMetrics:
             "durability_mentions": 2,
             "durability_summary": "A couple reviewers noted zipper/cuff quality concerns.",
             "flagged_claims": [],
+            "wear_contexts": ["hiking", "commuting"],
+            "weather_mentions": ["rain", "wind"],
         })
 
+        # Truly code-computed metrics — an LLM response must never change these.
         metric_keys = [
-            "sizing_fit", "wear_contexts", "weather_mentions", "sentiment",
-            "key_praise_themes", "key_concern_themes", "total_reviews_analyzed",
-            "average_rating",
+            "sizing_fit", "sentiment", "total_reviews_analyzed", "average_rating",
         ]
         for key in metric_keys:
             assert without_llm[key] == with_llm[key], f"LLM changed metric {key!r}"
@@ -188,3 +199,51 @@ class TestLLMAddsProseWithoutChangingMetrics:
         assert with_llm["comfort_score"] == 4.2
         assert with_llm["durability_mentions"] == 2
         assert with_llm["durability_summary"]
+
+        # wear_contexts/weather_mentions are LLM-only now — no code fallback,
+        # so they're empty without a response and reflect it directly with one.
+        assert without_llm["wear_contexts"] == []
+        assert without_llm["weather_mentions"] == []
+        assert with_llm["wear_contexts"] == ["hiking", "commuting"]
+        assert with_llm["weather_mentions"] == ["rain", "wind"]
+        assert with_llm["wear_contexts_source"] == "llm"
+        assert with_llm["weather_mentions_source"] == "llm"
+
+
+def test_test005_null_reviews_postprocess_returns_empty_context_lists(get_product):
+    """TEST-005 (null reviews): wear_contexts/weather_mentions must come
+    back as empty lists, not crash — needs_llm is False here so there's no
+    LLM response to read them from at all."""
+    product = get_product("TEST-005")
+    skill = ReviewSynthesizerSkill()
+
+    preprocessed = skill.preprocess(product["raw_reviews"])
+    result = skill.postprocess(preprocessed, None)
+
+    assert result["wear_contexts"] == []
+    assert result["weather_mentions"] == []
+    assert result["wear_contexts_source"] == "llm"
+    assert result["weather_mentions_source"] == "llm"
+
+
+@pytest.mark.e2e
+def test_alp_jkt_001_llm_finds_more_wear_contexts_than_regex_did(monkeypatch):
+    """ALP-JKT-001 (data/sample_products.json): reviews mention hiking, a
+    bike commute, a week-long Iceland trip, wearing it to work, and everyday
+    versatility — often paraphrased ("wore it hiking Mt. Hood", "kept me dry
+    on my daily commute", "week-long trip to Iceland") rather than using the
+    literal keywords the old WEAR_CONTEXT_PATTERNS regex matched on. Calls
+    the real configured LLM (no monkeypatch) to prove the LLM-first
+    extraction actually surfaces more/better contexts than regex did, not
+    just that the plumbing works with a canned response."""
+    product = SAMPLE_PRODUCTS["ALP-JKT-001"]
+
+    state = {"raw_reviews": product["raw_reviews"]}
+    insights = review_synthesizer_node(state)["review_insights"]
+
+    wear_contexts = {c.lower() for c in insights["wear_contexts"]}
+    assert any("hik" in c for c in wear_contexts)
+    assert any("commut" in c for c in wear_contexts)
+    assert any("travel" in c or "trip" in c for c in wear_contexts)
+    assert any("everyday" in c or "daily" in c for c in wear_contexts)
+    assert insights["wear_contexts_source"] == "llm"

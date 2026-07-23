@@ -14,6 +14,16 @@ None rather than raising. Every skill's postprocess() already treats
 llm_output=None as "no LLM enrichment available" and still produces complete,
 valid output from the deterministic preprocess() metrics alone — an LLM
 outage degrades prose quality, it never breaks the pipeline.
+
+temperature=0.0 on both providers — every prompt here asks for structured
+JSON or factual, source-grounded prose, never creative writing, so the
+lowest-variance setting is the right default. This does NOT make responses
+fully deterministic (neither provider guarantees bit-identical output at
+temperature 0 across separate calls), just much more consistent than the
+~1.0 default — the two guardrail-outcome-flakiness cases noted in this
+project's history (a live Pass-2 LLM judge occasionally flagging a
+"clean" run, "Edit & reprocess" changing guardrail results with unchanged
+inputs) trace back to running without this set.
 """
 import json
 import logging
@@ -59,6 +69,7 @@ def _call_anthropic(prompt: str, model: str) -> str:
     response = client.messages.create(
         model=model,
         max_tokens=1024,
+        temperature=settings.TEMPERATURE,
         messages=[{"role": "user", "content": prompt}],
     )
     return "".join(block.text for block in response.content if block.type == "text")
@@ -73,6 +84,7 @@ def _call_openai(prompt: str, model: str) -> str:
     client = openai.OpenAI(api_key=settings.OPENAI_API_KEY)
     response = client.chat.completions.create(
         model=model,
+        temperature=settings.TEMPERATURE,
         messages=[{"role": "user", "content": prompt}],
     )
     return response.choices[0].message.content or ""

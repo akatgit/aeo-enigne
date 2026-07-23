@@ -10,24 +10,24 @@ The LLM must NOT override code-extracted metrics.
 """
 
 # ═══════════════════════════════════════════════════════
-# SEO MIGRATOR — LLM resolves ambiguous field mappings only
-# Called only when skill.preprocess() sets needs_llm=True
+# SEO MIGRATOR — LLM extracts product fields directly from raw HTML
+# Called only when skill.preprocess() sets needs_llm=True (i.e. raw_seo_meta
+# is non-empty). Regex-based parsing was too brittle against real-world
+# malformed/duplicate/non-standard markup — the LLM extracts, code validates.
 # ═══════════════════════════════════════════════════════
 
-SEO_MIGRATOR_LLM = """Resolve these ambiguous product fields. Use ONLY terms from the taxonomy.
-Respond with ONLY valid JSON mapping field names to values.
+SEO_MIGRATOR_LLM = """Extract product fields from this HTML. It may be malformed, have
+duplicate tags, or non-standard attributes — handle it gracefully. Pick the
+BEST value if duplicates exist. Skip template placeholders. Use ONLY taxonomy
+terms for category/material/color.
 
-AMBIGUOUS FIELDS: {ambiguous_fields}
-UNMAPPED TAGS: {unmapped_tags}
-ALREADY EXTRACTED BY CODE: {extracted_fields}
+RAW HTML: {raw_html}
+PRODUCT DESCRIPTION: {raw_description}
 
 APPROVED TAXONOMY:
 {taxonomy_context}
 
-PAST CORRECTIONS:
-{memory_context}
-
-JSON only: {{"field_name": "value"}}"""
+JSON only: {{"name": "", "description": "", "category": "", "material": "", "color": "", "confidence": 0.0}}"""
 
 
 # ═══════════════════════════════════════════════════════
@@ -57,13 +57,11 @@ JSON only:
 
 
 # ═══════════════════════════════════════════════════════
-# MULTI-MODAL TAGGER — LLM confirms/rejects tag candidates + assigns confidence
-# Candidate list is pre-built by skill from approved vocabulary
+# MULTI-MODAL TAGGER — LLM finds and tags everything; no code pre-matching.
+# Code only loads the approved vocabulary and validates the response against it.
 # ═══════════════════════════════════════════════════════
 
 MULTIMODAL_TAGGER_LLM = """Match the design copy below against the approved tag vocabulary.
-
-CANDIDATE TAGS (pre-identified by code): {candidate_tags}
 
 DESIGN COPY:
 {design_copy}
@@ -76,8 +74,8 @@ APPROVED VOCABULARY:
 PAST CORRECTIONS: {memory_context}
 
 TASKS:
-1. Confirm or reject each candidate tag
-2. Add any MISSED tags (must be from approved vocabulary only)
+1. Go clause by clause through the entire design copy and find every tag it implies
+2. Only use terms from the approved vocabulary — paraphrase to the closest exact term
 3. Assign confidence (0.0-1.0) and category to each
 
 JSON only:
@@ -85,11 +83,27 @@ JSON only:
 
 
 # ═══════════════════════════════════════════════════════
-# GAP FINDER — LLM generates fill suggestions for code-identified gaps
-# Gap identification is done by code. LLM does NOT decide what is a gap.
+# GAP FINDER — two LLM calls now, not one.
+# (1) COVERAGE ASSESSMENT: LLM judges covered/gap/weakly_covered per intent,
+#     checking meaning not just field presence. Code applies severity rules
+#     (severity_if_missing) to the verdicts — the LLM does NOT decide severity.
+# (2) FILL GENERATION (unchanged): LLM writes fill text for gaps code already
+#     decided are critical/moderate. LLM does NOT decide what is a gap here either.
 # ═══════════════════════════════════════════════════════
 
-GAP_FINDER_LLM = """Write brief fill suggestions for these gaps (identified by code — do not question them).
+GAP_FINDER_COVERAGE_LLM = """For EACH intent below, determine if it's covered/gap/weakly_covered.
+Check meaning, not just field presence — e.g. "DWR coating" implies weather
+suitability even without an explicit weather field.
+
+INTENTS: {intent_list}
+EXTRACTION NODE OUTPUTS: {p1_outputs}
+PRODUCT DESCRIPTION: {product_description}
+BRAND TERMS: {taxonomy_context}
+PAST CORRECTIONS: {memory_context}
+
+JSON only: [{{"intent": "", "status": "covered|gap|weakly_covered"}}]"""
+
+GAP_FINDER_FILL_LLM = """Write brief fill suggestions for these gaps (identified by code — do not question them).
 
 GAPS TO FILL:
 {gap_list}

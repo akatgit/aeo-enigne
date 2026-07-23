@@ -8,11 +8,12 @@ import { DeliveryOptions } from '../components/DeliveryOptions'
 import { JsonLdViewer } from '../components/JsonLdViewer'
 import { NavBar } from '../components/NavBar'
 import { ReviewInsightsCard, sizingLabel } from '../components/ReviewInsightsCard'
+import { SelfCorrectChangesCard } from '../components/SelfCorrectChangesCard'
 import { SemanticGapsCard } from '../components/SemanticGapsCard'
 import { ViolationTable } from '../components/ViolationTable'
 import { formatAbsoluteTime } from '../utils/time'
 
-type ExpandSection = 'jsonld' | 'insights' | 'violations' | 'export'
+type ExpandSection = 'jsonld' | 'insights' | 'violations' | 'corrections' | 'export'
 
 // Color (run-badge-approved/rejected/pending) is computed separately from
 // run.status directly at the call site — this only supplies the icon/label,
@@ -190,6 +191,11 @@ function RunCard({
         <button className="btn-sm btn-sm-outline" type="button" onClick={() => toggle('violations')}>
           <i className="ti ti-list-check" style={{ fontSize: 12 }} /> View violations
         </button>
+        {run.retry_count > 0 && (
+          <button className="btn-sm btn-sm-outline" type="button" onClick={() => toggle('corrections')}>
+            <i className="ti ti-sparkles" style={{ fontSize: 12 }} /> View self-correct changes
+          </button>
+        )}
         <button className="btn-sm btn-sm-outline" type="button" onClick={onEditReprocess}>
           <i className="ti ti-edit" style={{ fontSize: 12 }} /> Edit & reprocess
         </button>
@@ -214,7 +220,18 @@ function RunCard({
       )}
       {expanded.has('violations') && (
         <div className="run-card-expand">
+          {run.retry_count > 0 && (run.pre_correct_violations?.length ?? 0) > 0 && (
+            <div className="gap-text" style={{ marginBottom: 8 }}>
+              {run.pre_correct_violations!.length} violation{run.pre_correct_violations!.length === 1 ? '' : 's'}{' '}
+              found before self-correct — see "View self-correct changes" for what was fixed.
+            </div>
+          )}
           <ViolationTable violations={run.guardrail_violations} />
+        </div>
+      )}
+      {expanded.has('corrections') && (
+        <div className="run-card-expand">
+          <SelfCorrectChangesCard changes={run.self_correct_changes ?? []} />
         </div>
       )}
       {expanded.has('export') && isApproved && (

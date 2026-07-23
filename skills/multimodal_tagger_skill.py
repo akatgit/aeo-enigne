@@ -1,14 +1,14 @@
 """
-Multi-Modal Tagger Skill — deterministic vocabulary loading, candidate
-pre-matching, and output validation. The LLM does the actual tagging: it
-confirms/rejects code's candidates, catches tags implied by paraphrased
-language code's exact-match scan can't see (e.g. design copy saying
-"technical minimalism" implies the approved term "minimalist"), and assigns
-confidence + category. Code never assigns confidence scores itself and never
-lets an unapproved label through — that's what postprocess() enforces.
+Multi-Modal Tagger Skill — deterministic vocabulary loading and output
+validation. The LLM does the actual tagging: it reads the full design copy
+itself and picks whatever approved terms genuinely apply, including ones
+implied by paraphrased language (e.g. design copy saying "technical
+minimalism" implies the approved term "minimalist") — an exact-match regex
+pre-scan couldn't do better than that anyway, so preprocess() doesn't
+attempt one. Code never assigns confidence scores itself and never lets an
+unapproved label through — that's what postprocess() enforces.
 """
 import json
-import re
 from pathlib import Path
 from typing import Optional
 
@@ -16,10 +16,11 @@ TAXONOMY_PATH = Path(__file__).resolve().parent.parent / "data" / "brand_taxonom
 
 CONFIDENCE_THRESHOLD = 0.4
 
-# Where each category's approved terms live in brand_taxonomy.json, and the
-# default category code assigns a candidate before the LLM (which sees the
-# full category enum: silhouette|era|color_palette|texture|occasion|
-# aesthetic_movement|fit_style) potentially recategorizes it.
+# Where each category's approved terms live in brand_taxonomy.json.
+# postprocess() only reads the term keys (the approved-label set) — the
+# per-source category values aren't used for validation, since the LLM
+# assigns its own category from the full enum (silhouette|era|color_palette|
+# texture|occasion|aesthetic_movement|fit_style) for every tag it returns.
 _VOCABULARY_SOURCES = (
     (("style_descriptors", "approved"), "aesthetic_movement"),
     (("occasion_contexts",), "occasion"),
@@ -49,46 +50,25 @@ def _load_vocabulary() -> dict:
 
 
 class MultiModalTaggerSkill:
-    """Deterministic vocabulary loading + candidate pre-matching + output
-    validation. Confidence scoring and non-obvious tag discovery are the
-    LLM's job — see the class docstring above."""
+    """Deterministic vocabulary loading + output validation. Tag discovery
+    and confidence scoring are entirely the LLM's job — see the class
+    docstring above."""
 
     def preprocess(self, raw_design_copy: Optional[str], raw_product_description: str = "") -> dict:
-        """Keyword-match design copy against the approved vocabulary to build
-        a candidate list. Pure code — no LLM needed for this step.
-
-        Candidates come from raw_design_copy only (product_description is
-        passed through as extra context for the LLM prompt, not scanned —
-        it's product spec text, not creative/aesthetic copy)."""
+        """No parsing here — just gate on whether there's design copy worth
+        sending to the LLM at all. There's no code-computed candidate list
+        to build: the LLM already scans the full copy clause by clause (see
+        build_llm_context()'s tasks), so a regex pre-match would only ever
+        find a subset of what the LLM finds on its own."""
         design_copy = raw_design_copy or ""
         product_description = raw_product_description or ""
 
         if not design_copy.strip():
-            return {
-                "candidate_tags": [],
-                "design_copy": "",
-                "product_description": product_description,
-                "needs_llm": False,
-            }
-
-        vocabulary = _load_vocabulary()
-        candidates = []
-        seen = set()
-        for term, category in vocabulary.items():
-            if term.lower() in seen:
-                continue
-            match = re.search(rf"\b{re.escape(term)}\b", design_copy, re.IGNORECASE)
-            if match:
-                candidates.append({"label": term, "category": category, "source_phrase": match.group(0)})
-                seen.add(term.lower())
+            return {"needs_llm": False}
 
         return {
-            "candidate_tags": candidates,
             "design_copy": design_copy,
             "product_description": product_description,
-            # Always True once there's real design copy: code's exact-match
-            # scan is a weak pre-filter, and finding the tags implied by
-            # paraphrased language is the LLM's job, not an optional extra.
             "needs_llm": True,
         }
 
@@ -96,9 +76,8 @@ class MultiModalTaggerSkill:
         self, preprocessed: dict, taxonomy_context: str, memory_context: str,
         feedback: Optional[str] = None,
     ) -> Optional[str]:
-        """Minimal prompt: code's candidates + the raw copy + the approved
-        vocabulary constraint. The LLM confirms/rejects candidates, adds any
-        it caught that code's exact-match scan missed, and assigns
+        """Minimal prompt: the raw copy + the approved vocabulary constraint.
+        The LLM does the actual tagging — finding what applies and assigning
         confidence + category to everything.
 
         feedback is set only on a POST /api/rerun/{run_id} call (a
@@ -106,8 +85,6 @@ class MultiModalTaggerSkill:
         graph/pipeline.py's AEOState docstring."""
         if not preprocessed["needs_llm"]:
             return None
-
-        candidate_labels = [c["label"] for c in preprocessed["candidate_tags"]]
 
         feedback_block = (
             f"\nPREVIOUS TAGS REJECTED — FEEDBACK: {feedback}\n"
@@ -118,8 +95,6 @@ class MultiModalTaggerSkill:
 
         prompt = f"""Match the design copy below against the approved tag vocabulary.
 {feedback_block}
-CANDIDATE TAGS (pre-identified by code): {candidate_labels}
-
 DESIGN COPY:
 {preprocessed['design_copy']}
 

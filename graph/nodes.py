@@ -15,11 +15,16 @@ docstring below for how each node picks its query_text/product_category.
 `retrieve` (RAG) wraps rag.retriever.retrieve — each call site passes the
 content actually being processed (design copy, reviews, product description,
 ...) as the semantic query, plus which corpus to search (brand_taxonomy or
-approved_schemas). Every skill's preprocess()/postprocess() pair is fully
-deterministic, so these nodes already produce complete, structured output
+approved_schemas). Most skills' preprocess()/postprocess() pair is fully
+deterministic, so those nodes already produce complete, structured output
 even when the LLM is unavailable or unconfigured; only the LLM-authored
 fields (description prose, sizing guidance text, gap suggested_fill, etc.)
-stay empty in that case.
+stay empty in that case. Two exceptions are LLM-first by design: seo_migrator
+(field extraction from raw HTML — see skills/seo_migrator_skill.py) and
+gap_finder (coverage ASSESSMENT — see skills/gap_finder_skill.py); without a
+live LLM, seo_migrator's fields come back empty and gap_finder conservatively
+treats every intent as a gap, rather than guessing at what code can't
+actually determine on its own.
 
 Preference-memory query construction, per node: each node queries
 memory_store with its own primary content — the thing a past correction
@@ -41,6 +46,13 @@ guardrail_check runs the two-pass guardrail layer: Pass 1
 self_correct is skill-first too: guardrails.self_correct.apply_code_fixes()
 (zero LLM) runs before run_llm_fix(), which only ever sees violations code
 couldn't resolve — see self_correct_node.
+
+gap_finder_node is the other node (besides guardrail_check/self_correct)
+that isn't the plain 3-step pattern: it makes two LLM round trips — coverage
+assessment first, then (unchanged from before gap_finder became LLM-first)
+suggested_fill generation for whatever came out critical/moderate. See
+gap_finder_node's own docstring and skills/gap_finder_skill.py's module
+docstring.
 
 Nodes backed by an existing skill module: seo_migrator, review_synthesizer,
 gap_finder, schema_synthesis, multimodal_tagger. human_review has no skill
@@ -170,6 +182,13 @@ def multimodal_tagger_node(state: AEOState) -> dict:
 # ═══════════════════════════════════════════════════════
 
 def gap_finder_node(state: AEOState) -> dict:
+    """Two LLM round trips, not the plain 3-step pattern (same shape as
+    self_correct_node's code-fix-then-LLM-fix split): coverage ASSESSMENT is
+    itself an LLM judgment call now (see skills/gap_finder_skill.py's module
+    docstring) — code no longer decides gap vs covered by field presence —
+    so round 1 gets the coverage verdicts and round 2 (unchanged from
+    before this move) fills in suggested_fill text for whatever came out
+    critical/moderate."""
     skill = GapFinderSkill()
 
     preprocessed = skill.preprocess(
@@ -179,22 +198,27 @@ def gap_finder_node(state: AEOState) -> dict:
         state.get("raw_product_description", ""),
     )
 
-    llm_output = None
-    if preprocessed["needs_llm"]:
-        rag_context = retrieve(_truncate(state.get("raw_product_description")))
-        # Runs after Phase 1 completes (see module docstring) -> real category available.
-        category = (state.get("migrated_fields") or {}).get("category", "")
-        memory_context = retrieve_preferences(
-            "gap_finder", category, _truncate(state.get("raw_product_description")),
-        )
-        prompt = skill.build_llm_context(
-            preprocessed, rag_context, memory_context,
-            state.get("raw_product_description", ""),
-        )
-        llm_output = call_llm(prompt)
+    rag_context = retrieve(_truncate(state.get("raw_product_description")))
+    # Runs after Phase 1 completes (see module docstring) -> real category available.
+    category = (state.get("migrated_fields") or {}).get("category", "")
+    memory_context = retrieve_preferences(
+        "gap_finder", category, _truncate(state.get("raw_product_description")),
+    )
 
-    result = skill.postprocess(preprocessed, llm_output)
-    return {"semantic_gaps": result}
+    # Round 1: coverage assessment (needs_llm is always True — see preprocess()).
+    coverage_prompt = skill.build_llm_context(preprocessed, rag_context, memory_context)
+    coverage_output = call_llm(coverage_prompt)
+    gaps = skill.postprocess(preprocessed, coverage_output)
+
+    # Round 2: suggested-fill text, only for gaps severe enough to need one.
+    fill_prompt = skill.build_fill_context(
+        gaps, rag_context, memory_context, state.get("raw_product_description", ""),
+    )
+    if fill_prompt:
+        fill_output = call_llm(fill_prompt)
+        gaps = skill.apply_fill_suggestions(gaps, fill_output)
+
+    return {"semantic_gaps": gaps}
 
 
 # ═══════════════════════════════════════════════════════
@@ -267,10 +291,17 @@ def self_correct_node(state: AEOState) -> dict:
     Pass 1 on the fixed schema; carry forward any original Pass-2 violations
     unchanged, since code fixes never touch tone/hallucination/coherence
     issues) and, if anything remains, ask the LLM to fix ONLY those. Step 3:
-    increment retry_count. Routing back to schema_synthesis is the static
-    self_correct -> schema_synthesis edge in graph/pipeline.py."""
+    increment retry_count. Step 4: snapshot what this pass actually did —
+    guardrail_check_node runs again right after this (the static
+    self_correct -> schema_synthesis -> guardrail_check edges in
+    graph/pipeline.py) and overwrites state["guardrail_violations"] with the
+    POST-correction result, so the violations that triggered this correction
+    would otherwise be lost the moment this node returns. pre_correct_violations
+    and self_correct_changes are that snapshot — the audit trail Control
+    Room/History render (see their own docstrings) so "no violations" after
+    a retry reads as "fixed", not "there was never anything wrong"."""
     from guardrails import PASS1_CHECK_TYPES, run_deterministic_checks
-    from guardrails.self_correct import apply_code_fixes, run_llm_fix
+    from guardrails.self_correct import apply_code_fixes, run_llm_fix, compute_schema_diff
 
     schema = (state.get("generated_schema") or {}).get("jsonld", {})
     original_violations = state.get("guardrail_violations") or []
@@ -293,9 +324,25 @@ def self_correct_node(state: AEOState) -> dict:
     generated_schema = dict(state.get("generated_schema") or {})
     generated_schema["jsonld"] = fixed_schema
 
+    # Step 4 — diff what changed, tagged with which original violation(s)
+    # (by field_path) each change addresses, so the UI can show "resolved:
+    # pii, legal_term" rather than just a bare before/after text pair.
+    violations_by_field: dict[str, list[str]] = {}
+    for v in original_violations:
+        violations_by_field.setdefault(v["field_path"], []).append(v["check_type"])
+
+    changes = compute_schema_diff(schema, fixed_schema)
+    for change in changes:
+        # dict.fromkeys dedupes while preserving order — two distinct
+        # violations of the same check_type on one field (e.g. two separate
+        # legal_term matches) shouldn't render as "legal_term, legal_term".
+        change["resolved_check_types"] = list(dict.fromkeys(violations_by_field.get(change["field_path"], [])))
+
     return {
         "generated_schema": generated_schema,
         "retry_count": state.get("retry_count", 0) + 1,
+        "pre_correct_violations": original_violations,
+        "self_correct_changes": changes,
     }
 
 

@@ -75,18 +75,75 @@ def edge_cases(test_data):
 # shared with tests/test_memory_loop.py.
 
 
-def _build_phase1_outputs(product: dict) -> tuple[dict, dict, list]:
-    """Run the three Phase 1 skills' preprocess() -> postprocess(pre, None) —
-    a deterministic merge, never an LLM call — to get the
+# SEO migrator is LLM-first now (see skills/seo_migrator_skill.py) — code no
+# longer extracts fields from raw_seo_meta itself, so a GROUP A (no-LLM)
+# helper needs a stand-in for what the LLM call would have returned. This is
+# TEST-001's raw_seo_meta/raw_product_description extracted by hand, once,
+# so downstream gap_finder/schema_synthesis GROUP A tests still see a
+# realistic migrated_fields without making a real LLM call.
+TEST001_SEO_LLM_OUTPUT = {
+    "name": "TrailCo Ridgeline Waterproof Jacket - Forest Green",
+    "description": "Lightweight waterproof hiking jacket with sealed seams and adjustable hood.",
+    "category": "outerwear/jackets",
+    "material": "recycled polyester",
+    "color": "Forest Green",
+    "confidence": 0.9,
+}
+
+# review_synthesizer's wear_contexts/weather_mentions are LLM-only too (see
+# skills/review_synthesizer_skill.py) — a stand-in for what the LLM call
+# would have returned for TEST-001's actual reviews (rain/wind mentions,
+# hiking/commuting/travel wear contexts), same reasoning as
+# TEST001_SEO_LLM_OUTPUT above.
+TEST001_REVIEW_LLM_OUTPUT = {
+    "sizing_guidance_text": "Runs 0.5 sizes large. Consider sizing down if between sizes.",
+    "comfort_score": 4.2,
+    "durability_mentions": 1,
+    "durability_summary": "One reviewer noted a cuff quality concern.",
+    "flagged_claims": [],
+    "wear_contexts": ["hiking", "commuting", "travel", "everyday wear"],
+    "weather_mentions": ["rain", "wind"],
+    "praise_themes": ["packability"],
+    "concern_themes": ["cuff durability"],
+}
+
+# gap_finder's coverage ASSESSMENT is an LLM call now too (see
+# skills/gap_finder_skill.py) — a stand-in for what the LLM would plausibly
+# return given TEST001_SEO_LLM_OUTPUT/TEST001_REVIEW_LLM_OUTPUT above (no
+# multimodal tags, since these GROUP A tests never run a real tagger LLM
+# call either — see _build_phase1_outputs).
+TEST001_COVERAGE_LLM_OUTPUT = [
+    {"intent": "weather_suitability", "status": "covered"},      # material mentions DWR-coated; weather_mentions rain/wind
+    {"intent": "occasion_context", "status": "covered"},          # wear_contexts hiking/commuting/travel/everyday
+    {"intent": "body_type_fit", "status": "gap"},
+    {"intent": "care_instructions", "status": "gap"},              # critical — nothing in P1 data
+    {"intent": "styling_suggestions", "status": "gap"},            # no multimodal tags in this fixture
+    {"intent": "durability_longevity", "status": "covered"},       # durability_mentions=1
+    {"intent": "price_value", "status": "gap"},
+    {"intent": "seasonal_relevance", "status": "weakly_covered"},  # weather_mentions present but thin
+    {"intent": "activity_context", "status": "covered"},           # wear_contexts non-empty
+    {"intent": "comparison_context", "status": "gap"},
+]
+
+
+def _build_phase1_outputs(
+    product: dict, seo_llm_output: dict | None = None, review_llm_output: dict | None = None,
+) -> tuple[dict, dict, list]:
+    """Run the three Phase 1 skills' preprocess() -> postprocess(pre, ...) —
+    a deterministic merge, never a real LLM call — to get the
     migrated_fields/review_insights/multimodal_tags a downstream skill
-    (gap_finder, schema_synthesis) would see."""
+    (gap_finder, schema_synthesis) would see. seo_llm_output/review_llm_output
+    stand in for the seo_migrator/review_synthesizer LLM calls (None is only
+    correct when there's no raw input at all, since that's the one case
+    where each skill never asks for one)."""
     seo = SEOMigratorSkill()
     migrated = seo.postprocess(
-        seo.preprocess(product.get("raw_seo_meta", ""), product.get("raw_product_description", "")), None,
+        seo.preprocess(product.get("raw_seo_meta", ""), product.get("raw_product_description", "")),
+        seo_llm_output,
     )
 
     reviews = ReviewSynthesizerSkill()
-    review_insights = reviews.postprocess(reviews.preprocess(product.get("raw_reviews")), None)
+    review_insights = reviews.postprocess(reviews.preprocess(product.get("raw_reviews")), review_llm_output)
 
     tagger = MultiModalTaggerSkill()
     tags = tagger.postprocess(
@@ -130,30 +187,51 @@ def _compiled_pipeline():
 
 @pytest.mark.skill
 class TestSeoSkill:
-    """seo_migrator_skill.preprocess() — HTML/meta parsing, zero LLM."""
+    """seo_migrator_skill.preprocess() — gates on whether there's SEO meta to
+    hand the LLM at all; the actual field extraction is the LLM's job now
+    (see skills/seo_migrator_skill.py's module docstring), so there's
+    nothing regex-derived left to assert here."""
 
-    def test_seo_skill_parses_html(self, get_product):
+    def test_seo_skill_flags_llm_needed_for_real_meta(self, get_product):
         product = get_product("TEST-001")
         skill = SEOMigratorSkill()
 
         pre = skill.preprocess(product["raw_seo_meta"], product["raw_product_description"])
 
-        assert pre["extracted_fields"]["name"] == "TrailCo Ridgeline Waterproof Jacket - Forest Green"
-        assert pre["extracted_fields"]["material"] == "recycled polyester, DWR coating, polyester"
-        assert pre["extracted_fields"]["color"] == "Charcoal"
-        assert pre["source_confidence"] == 1.0
-        # Every core field was found by regex/pattern matching alone —
-        # nothing ambiguous left, so no LLM call is even needed here.
-        assert pre["needs_llm"] is False
+        assert pre["needs_llm"] is True
+        assert pre["raw_html"] == product["raw_seo_meta"]
+        assert pre["raw_description"] == product["raw_product_description"]
 
-    def test_seo_skill_malformed_html(self, edge_cases):
+    def test_seo_skill_malformed_html_still_needs_llm(self, edge_cases):
         raw = edge_cases["meta_tags_malformed_html"]["raw_seo_meta"]
         skill = SEOMigratorSkill()
 
         pre = skill.preprocess(raw)  # unclosed <title>, unbalanced quotes — must not raise
 
-        assert pre["source_confidence"] == 0.0
         assert pre["needs_llm"] is True
+        assert pre["raw_html"] == raw
+
+    def test_seo_skill_postprocess_validates_llm_output_against_taxonomy(self):
+        """postprocess() is the enforcement layer now — an LLM field that
+        isn't an approved taxonomy term must be dropped, not passed through."""
+        skill = SEOMigratorSkill()
+        preprocessed = skill.preprocess("<title>Anything</title>")
+
+        result = skill.postprocess(preprocessed, {
+            "name": "TrailCo Ridgeline Jacket - Forest Green | TrailCo",
+            "description": "A jacket.",
+            "category": "outerwear/jackets",   # valid
+            "material": "unobtainium",          # NOT in taxonomy -> must be dropped
+            "color": "Forest Green",            # valid
+            "confidence": 0.9,
+        })
+
+        assert result["title"] == "TrailCo Ridgeline Jacket - Forest Green"  # "| TrailCo" stripped
+        assert result["category"] == "outerwear/jackets"
+        assert result["material"] is None
+        assert result["material_source"] == "unresolved"
+        assert result["color"] == "Forest Green"
+        assert result["source_confidence"] == 0.8  # 4 of 5 core fields valid
 
 
 @pytest.mark.skill
@@ -236,37 +314,50 @@ class TestReviewSkill:
 
         assert pre["total_count"] == 1
         assert pre["sizing_signals"]["direction"] == "runs_large"
-        assert "rain" in pre["weather_mentions"]
+        # weather_mentions is LLM-only now (see skills/review_synthesizer_skill.py)
+        # — nothing left for preprocess() to assert here.
 
 
 @pytest.mark.skill
 class TestGapSkill:
-    """gap_finder_skill.preprocess() — coverage-map building, zero LLM."""
+    """gap_finder_skill — coverage ASSESSMENT is an LLM call now (see the
+    skill's module docstring); preprocess() only collects P1 outputs +
+    the intent list, and postprocess() applies code's severity rules to a
+    (here, canned) coverage assessment. TEST001_COVERAGE_LLM_OUTPUT stands
+    in for the real LLM call, same reasoning as TEST001_SEO_LLM_OUTPUT."""
 
     def test_gap_skill_coverage_map(self, get_product):
         product = get_product("TEST-001")
-        migrated, review_insights, tags = _build_phase1_outputs(product)
+        migrated, review_insights, tags = _build_phase1_outputs(product, TEST001_SEO_LLM_OUTPUT, TEST001_REVIEW_LLM_OUTPUT)
         skill = GapFinderSkill()
 
         pre = skill.preprocess(migrated, review_insights, tags, product["raw_product_description"])
-        gap_types = {g["gap_type"] for g in pre["gaps"]}
+        gaps = skill.postprocess(pre, TEST001_COVERAGE_LLM_OUTPUT)
+        gap_types = {g["gap_type"] for g in gaps}
 
-        # Weather and occasion are both covered by review data
-        # (weather_mentions / wear_contexts non-empty) -> must NOT be gaps.
+        # Weather and occasion are both covered per the (canned) LLM
+        # coverage assessment -> must NOT be gaps.
         assert "weather_suitability" not in gap_types
         assert "occasion_context" not in gap_types
         assert "weather_suitability" in pre["covered_intents"]
-        # Nothing in the source data ever mentions washing/maintenance.
+        # care_instructions came back "gap" in the coverage assessment, at
+        # its checklist severity (critical).
         assert "care_instructions" in gap_types
+        care_gap = next(g for g in gaps if g["gap_type"] == "care_instructions")
+        assert care_gap["severity"] == "critical"
 
     def test_gap_skill_empty_inputs(self, get_product):
+        """TEST-005: no coverage assessment available (llm_output=None) ->
+        postprocess() conservatively defaults every intent to 'gap' at its
+        checklist severity, rather than guessing any of them covered."""
         product = get_product("TEST-005")
         migrated, review_insights, tags = _build_phase1_outputs(product)
         skill = GapFinderSkill()
 
         pre = skill.preprocess(migrated, review_insights, tags, product["raw_product_description"])
+        gaps = skill.postprocess(pre, None)
 
-        assert len(pre["gaps"]) == 10  # every checklist intent flagged
+        assert len(gaps) == 10  # every checklist intent flagged
         assert pre["covered_intents"] == []
         assert pre["coverage_summary"]["gaps_found"] == 10
 
@@ -277,10 +368,10 @@ class TestSchemaSkill:
 
     def test_schema_skill_assembles_jsonld(self, get_product):
         product = get_product("TEST-001")
-        migrated, review_insights, tags = _build_phase1_outputs(product)
+        migrated, review_insights, tags = _build_phase1_outputs(product, TEST001_SEO_LLM_OUTPUT, TEST001_REVIEW_LLM_OUTPUT)
         gap_skill = GapFinderSkill()
         gap_pre = gap_skill.preprocess(migrated, review_insights, tags, product["raw_product_description"])
-        gaps = gap_skill.postprocess(gap_pre, None)  # no LLM fills; still a valid gap list
+        gaps = gap_skill.postprocess(gap_pre, TEST001_COVERAGE_LLM_OUTPUT)  # canned coverage assessment, no fills
 
         schema_skill = SchemaSynthesisSkill()
         pre = schema_skill.preprocess(migrated, review_insights, tags, gaps, product["product_id"])
@@ -341,10 +432,10 @@ class TestDeterministicGuardrails:
 
     def test_deterministic_guardrails_clean(self, get_product):
         product = get_product("TEST-001")
-        migrated, review_insights, tags = _build_phase1_outputs(product)
+        migrated, review_insights, tags = _build_phase1_outputs(product, TEST001_SEO_LLM_OUTPUT, TEST001_REVIEW_LLM_OUTPUT)
         gap_skill = GapFinderSkill()
         gap_pre = gap_skill.preprocess(migrated, review_insights, tags, product["raw_product_description"])
-        gaps = gap_skill.postprocess(gap_pre, None)
+        gaps = gap_skill.postprocess(gap_pre, TEST001_COVERAGE_LLM_OUTPUT)
 
         schema_skill = SchemaSynthesisSkill()
         schema_pre = schema_skill.preprocess(migrated, review_insights, tags, gaps, product["product_id"])
@@ -377,6 +468,73 @@ class TestFullPipeline:
         # human_review_node persisted the run for audit — proves the full
         # graph -> DB wiring, not just node logic in isolation.
         assert result["run_id"] is not None
+
+    def test_e2e_self_correct_audit_trail_persists_and_reads_back(self, get_product, isolated_db):
+        """save_enrichment_run/get_run/get_run_history round trip for
+        pre_correct_violations/self_correct_changes — the audit trail
+        self_correct_node produces (see its docstring) so Control
+        Room/History can show what a retry actually changed. Uses a
+        hand-built state rather than a real pipeline run so this stays fast
+        and deterministic regardless of LLM availability."""
+        product = get_product("TEST-001")
+        db.save_product({
+            "product_id": product["product_id"], "brand": product["brand"], "category": product["category"],
+        })
+
+        pre_correct_violations = [
+            {"check_type": "legal_term", "field_path": "$.description", "description": "LC-002", "severity": "critical"},
+        ]
+        self_correct_changes = [
+            {
+                "field_path": "$.description", "before": "The #1 rated jacket.", "after": "The jacket.",
+                "resolved_check_types": ["legal_term"],
+            },
+        ]
+        state = {
+            "product_id": product["product_id"],
+            "generated_schema": {"jsonld": {"@context": "https://schema.org", "@type": "Product", "description": "The jacket."}},
+            "guardrail_status": "passed",
+            "guardrail_violations": [],
+            "retry_count": 1,
+            "pre_correct_violations": pre_correct_violations,
+            "self_correct_changes": self_correct_changes,
+        }
+
+        run_id = db.save_enrichment_run(product["product_id"], state)
+        assert run_id is not None
+
+        fetched = db.get_run(run_id)
+        assert fetched["pre_correct_violations"] == pre_correct_violations
+        assert fetched["self_correct_changes"] == self_correct_changes
+
+        history = db.get_run_history(product["product_id"])
+        assert history[0]["pre_correct_violations"] == pre_correct_violations
+        assert history[0]["self_correct_changes"] == self_correct_changes
+
+    def test_e2e_self_correct_audit_trail_null_when_never_ran(self, get_product, isolated_db):
+        """A run that passed guardrails on the first try never invoked
+        self_correct_node — both audit-trail fields must come back None
+        (never guessed at, never defaulted to []), so the UI can reliably
+        tell "nothing needed fixing" apart from "a fix ran and changed
+        nothing" using presence rather than an empty-list coincidence."""
+        product = get_product("TEST-001")
+        db.save_product({
+            "product_id": product["product_id"], "brand": product["brand"], "category": product["category"],
+        })
+
+        state = {
+            "product_id": product["product_id"],
+            "generated_schema": {"jsonld": {"@context": "https://schema.org", "@type": "Product", "description": "Clean."}},
+            "guardrail_status": "passed",
+            "guardrail_violations": [],
+            "retry_count": 0,
+        }
+
+        run_id = db.save_enrichment_run(product["product_id"], state)
+        fetched = db.get_run(run_id)
+
+        assert fetched["pre_correct_violations"] is None
+        assert fetched["self_correct_changes"] is None
 
     def test_e2e_guardrail_triggers(self, get_product, isolated_db):
         product = get_product("TEST-002")

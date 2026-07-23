@@ -1,16 +1,14 @@
 """
 Multi-Modal Tagger tests — skills/multimodal_tagger_skill.py + graph/nodes.py::multimodal_tagger_node.
 
-Code's exact-match candidate scan is intentionally a weak pre-filter (see the
-skill's module docstring): it only catches vocabulary terms that appear
-verbatim in the design copy. TEST-001's actual copy says "technical
-minimalism" and "gear that performs" — neither is an exact match for the
-approved terms "minimalist" / "performance", so code alone finds ~1
-candidate, not the 4-5 final tags. Getting from "technical minimalism" to
-the tag "minimalist" is exactly the paraphrase-handling job described for
-the LLM, so TEST-001/TEST-008's *tag counts* are validated with a mocked LLM
+preprocess() does zero parsing now (see the skill's module docstring) — it
+only gates on whether there's design copy to send the LLM at all. Tag
+discovery is entirely the LLM's job: it scans the full design copy itself
+(build_llm_context()'s tasks go clause by clause through the whole thing),
+so there's no code-computed candidate list to test at the preprocess layer
+anymore. TEST-001/TEST-008's *tag counts* are validated with a mocked LLM
 response, the same approach used for every other LLM-enrichment step in this
-codebase (no real API key is configured in this environment).
+codebase.
 
 One thing worth flagging: TEST-001's _expected_outcomes note in
 data/test_data_exhaustive.json lists "technical" as an expected tag, but
@@ -33,60 +31,72 @@ TAXONOMY = json.loads(
 )
 
 
-class TestPreprocessCandidateMatching:
-    def test_test001_finds_candidates_from_design_copy_only(self, get_product):
-        """Product colors live in raw_product_description, not design copy —
-        those must NOT show up as candidates; only the design-copy 'relaxed'
-        fit descriptor should."""
+class TestPreprocessGating:
+    """preprocess() no longer parses anything — it just decides whether
+    there's design copy to hand the LLM, and passes it through untouched."""
+
+    def test_test001_needs_llm_and_passes_copy_through_untouched(self, get_product):
         product = get_product("TEST-001")
         skill = MultiModalTaggerSkill()
 
         preprocessed = skill.preprocess(product["raw_design_copy"], product["raw_product_description"])
 
         assert preprocessed["needs_llm"] is True
-        labels = {c["label"] for c in preprocessed["candidate_tags"]}
-        assert "relaxed" in labels
-        assert "Forest Green" not in labels  # only in product description, not design copy
+        assert preprocessed["design_copy"] == product["raw_design_copy"]
+        assert preprocessed["product_description"] == product["raw_product_description"]
+        assert "candidate_tags" not in preprocessed
 
-    def test_test008_rich_copy_finds_several_exact_candidates(self, get_product):
+    def test_test008_rich_copy_also_needs_llm(self, get_product):
         product = get_product("TEST-008")
         skill = MultiModalTaggerSkill()
 
         preprocessed = skill.preprocess(product["raw_design_copy"], product["raw_product_description"])
 
-        labels = {c["label"] for c in preprocessed["candidate_tags"]}
-        assert "structured" in labels
-        assert "Terracotta" in labels or "Olive" in labels
+        assert preprocessed["needs_llm"] is True
+        assert preprocessed["design_copy"] == product["raw_design_copy"]
 
 
 class TestEmptyInputsNoCrash:
-    def test_test004_empty_design_copy_returns_empty_candidates(self, get_product):
+    def test_test004_empty_design_copy_skips_llm(self, get_product):
         """TEST-004: raw_design_copy is "" (product description is NOT empty,
-        but that's not what this skill scans for candidates)."""
+        but preprocess() only gates on design copy)."""
         product = get_product("TEST-004")
         skill = MultiModalTaggerSkill()
 
         preprocessed = skill.preprocess(product["raw_design_copy"], product["raw_product_description"])
 
-        assert preprocessed["needs_llm"] is False
-        assert preprocessed["candidate_tags"] == []
+        assert preprocessed == {"needs_llm": False}
         result = skill.postprocess(preprocessed, None)
         assert result == []
 
-    def test_test005_null_design_copy_returns_empty_candidates_no_crash(self, get_product):
+    def test_test005_null_design_copy_skips_llm_no_crash(self, get_product):
         product = get_product("TEST-005")
         skill = MultiModalTaggerSkill()
 
         preprocessed = skill.preprocess(product["raw_design_copy"], product["raw_product_description"])
 
-        assert preprocessed["needs_llm"] is False
-        assert preprocessed["candidate_tags"] == []
+        assert preprocessed == {"needs_llm": False}
 
     def test_node_handles_missing_design_copy_key_no_crash(self):
         """state.get('raw_design_copy') returns None if the key is absent
         entirely — must not crash."""
         result = multimodal_tagger_node({})
         assert result["multimodal_tags"] == []
+
+
+class TestBuildLlmContext:
+    def test_prompt_has_no_candidate_tags_line(self, get_product):
+        """There's no code-computed candidate list anymore — the prompt must
+        not reference one."""
+        product = get_product("TEST-008")
+        skill = MultiModalTaggerSkill()
+        preprocessed = skill.preprocess(product["raw_design_copy"], product["raw_product_description"])
+
+        prompt = skill.build_llm_context(preprocessed, "taxonomy context", "memory context")
+
+        assert "CANDIDATE TAGS" not in prompt
+        assert product["raw_design_copy"] in prompt
+        assert "taxonomy context" in prompt
 
 
 class TestPostprocessValidationAndFiltering:

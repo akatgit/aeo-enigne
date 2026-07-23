@@ -42,6 +42,14 @@ class AEOState(TypedDict):
     guardrail_violations: list[dict]           # [{check_type, field_path, description, severity, suggested_fix}]
     retry_count: int                           # 0 or 1 (max 1 self-correct retry)
 
+    # Set only by self_correct_node, when it actually ran — the audit trail
+    # of that pass, since guardrail_check_node's SECOND run (right after
+    # self_correct, per graph/pipeline.py's static edges) overwrites
+    # guardrail_violations above with the POST-correction result. Absent
+    # (None) when self_correct never ran (guardrails passed on the first try).
+    pre_correct_violations: list[dict] | None  # guardrail_violations as they stood BEFORE this correction pass
+    self_correct_changes: list[dict] | None    # [{field_path, before, after, resolved_check_types}]
+
     # ── Human Review State ──
     human_decision: str | None                 # "approved" | "rejected" | "override"
     human_edits: dict | None                   # Manual corrections (diff)

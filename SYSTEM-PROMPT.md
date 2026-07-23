@@ -21,12 +21,12 @@ This project follows a SKILL-BASED architecture. Every processing node has two l
 ## Architecture (frozen — do not deviate)
 
 **Phase 1 — Parallel Extraction (no cross-dependencies):**
-- SEO Migrator: `skills/seo_migrator_skill.py` — BeautifulSoup/regex parses HTML, maps known patterns. LLM only for ambiguous field resolution.
+- SEO Migrator: `skills/seo_migrator_skill.py` — LLM extracts fields directly from raw (possibly malformed) HTML. Code loads the taxonomy and validates every extracted category/material/color against it.
 - Review Synthesizer: `skills/review_synthesizer_skill.py` — regex counts sizing mentions, calculates sentiment, extracts contexts. LLM only for guidance text and comfort scoring.
 - Multi-Modal Tagger: LLM matches design copy against approved taxonomy tags. Code loads vocabulary and validates output.
 
 **Phase 2 — Sequential Analysis (depends on Phase 1):**
-- Gap Finder: `skills/gap_finder_skill.py` — code builds coverage map, checks intents programmatically. LLM only generates suggested_fill text for critical gaps.
+- Gap Finder: `skills/gap_finder_skill.py` — LLM assesses coverage per intent (checking meaning, not just field presence). Code owns the intent checklist, severity rules, gap structure, and coverage counting; LLM also generates suggested_fill text for critical/moderate gaps (unchanged second step).
 
 **Phase 3 — Compilation:**
 - Schema Synthesis: `skills/schema_synthesis_skill.py` — code assembles JSON-LD from template using node outputs. LLM only writes the description field.

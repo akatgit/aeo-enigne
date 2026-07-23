@@ -52,6 +52,8 @@ class Settings(BaseSettings):
     MAX_RETRY_COUNT: int = 1
     SENTIMENT_NEGATIVE_THRESHOLD: float = 0.3
 
+    TEMPERATURE: float = 0.0
+
 
 @lru_cache
 def get_settings() -> Settings:

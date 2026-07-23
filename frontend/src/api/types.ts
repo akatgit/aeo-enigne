@@ -51,6 +51,12 @@ export interface SemanticGap {
   severity: GapSeverity
   suggested_fill: string | null
   already_covered_by: string | null
+  // Set by api/main.py's GET /api/run/{run_id} only (cross-referenced
+  // against generated_schema.jsonld.additionalProperty there) — absent on
+  // GET /api/products/{id}/runs (History), which doesn't compute it.
+  // SemanticGapsCard treats "some gap missing this" as "no filled info
+  // available" rather than guessing, see that component.
+  filled?: boolean
 }
 
 export interface MultimodalTag {
@@ -84,6 +90,33 @@ export interface GuardrailViolation {
   severity: GuardrailSeverity
 }
 
+// Mirrors guardrails/self_correct.py's compute_schema_diff() output, as
+// annotated by graph/nodes.py's self_correct_node — one entry per text
+// field self-correct actually changed on its one retry pass.
+export interface SelfCorrectChange {
+  field_path: string
+  before: string
+  after: string
+  resolved_check_types: string[]
+}
+
+// Mirrors api/main.py's _build_ai_inferred_fields() output — one entry per
+// additionalProperty that exists only because an LLM inferred it to fill a
+// gap, never sourced from the merchant's actual input. Drives Control
+// Room's "AI-inferred content" section (Screen 3). `verified` is always
+// false here (see that function's docstring) — the merchandiser's actual
+// confirmed/edited/removed disposition is tracked client-side until
+// submitted via ApproveRequest.inferred_decisions.
+export interface AiInferredField {
+  gap_type: string
+  property_name: string
+  value: string
+  source: 'ai_inferred'
+  verified: boolean
+}
+
+export type InferredDecision = 'confirmed' | 'edited' | 'removed'
+
 // Mirrors api/main.py's ApprovalEditInput/ApproveRequest (POST /api/approve/{run_id}).
 export interface ApprovalEdit {
   field_path: string
@@ -98,6 +131,10 @@ export interface ApproveRequest {
   user_id: string
   edits: ApprovalEdit[]
   notes?: string
+  // Keyed by AiInferredField.property_name — one entry per AI-inferred
+  // field the merchandiser has acted on (see ControlRoomScreen's AI-inferred
+  // content section). Omitted entirely when the run had none.
+  inferred_decisions?: Record<string, InferredDecision>
 }
 
 // The run's latest human decision, if any — null until POST /api/approve
@@ -111,6 +148,7 @@ export interface LatestApproval {
   notes: string | null
   human_edits: Record<string, { original: unknown; corrected: string; check_type: string }> | null
   approved_schema: GeneratedSchema | null
+  inferred_decisions: Record<string, InferredDecision> | null
   created_at: string | null
 }
 
@@ -128,6 +166,16 @@ export interface RunResponse {
   guardrail_status: 'pending' | 'passed' | 'failed'
   guardrail_violations: GuardrailViolation[]
   retry_count: number
+  // Both null when self_correct_node never ran (guardrails passed on the
+  // first try) — see graph/pipeline.py's AEOState docstring. guardrail_violations
+  // above is always the LATEST check result, so after a successful retry it's
+  // empty even though these two show what was originally wrong and what
+  // self-correct changed to fix it.
+  pre_correct_violations: GuardrailViolation[] | null
+  self_correct_changes: SelfCorrectChange[] | null
+  // Only set by GET /api/run/{run_id} — absent (undefined) on GET
+  // /api/products/{id}/runs (History), same asymmetry as SemanticGap.filled.
+  ai_inferred_fields?: AiInferredField[]
   status: 'processing' | 'review' | 'approved' | 'rejected'
   created_at: string | null
   completed_at: string | null
@@ -173,6 +221,7 @@ export interface RunApproval {
   decision: ApprovalDecision
   human_edits: Record<string, HumanEditRecord> | null
   approved_schema: GeneratedSchema | null
+  inferred_decisions: Record<string, InferredDecision> | null
   approved_by: string
   notes: string | null
   created_at: string | null
@@ -192,6 +241,8 @@ export interface ProductRunSummary {
   guardrail_status: RunResponse['guardrail_status']
   guardrail_violations: GuardrailViolation[]
   retry_count: number
+  pre_correct_violations: GuardrailViolation[] | null
+  self_correct_changes: SelfCorrectChange[] | null
   generated_schema: GeneratedSchema | null
   created_at: string | null
   completed_at: string | null
