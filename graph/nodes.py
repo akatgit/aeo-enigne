@@ -80,7 +80,7 @@ from db import save_enrichment_run
 from memory import retrieve_preferences
 from rag import APPROVED_SCHEMAS_COLLECTION, BRAND_TAXONOMY_COLLECTION
 from rag import retrieve as _rag_retrieve
-from .llm import call_llm
+from .llm import call_llm, llm_call
 from .pipeline import AEOState, build_pipeline
 
 # guardrails.llm_judge imports graph.llm, and importing graph.llm always runs
@@ -128,7 +128,8 @@ def seo_migrator_node(state: AEOState) -> dict:
     if preprocessed["needs_llm"]:
         rag_context = retrieve(_truncate(state["raw_seo_meta"]))
         prompt = skill.build_llm_context(preprocessed, rag_context)
-        llm_output = call_llm(prompt)
+        with llm_call("seo_migrator"):
+            llm_output = call_llm(prompt)
 
     result = skill.postprocess(preprocessed, llm_output)
     return {"migrated_fields": result}
@@ -147,7 +148,8 @@ def review_synthesizer_node(state: AEOState) -> dict:
             "review_synthesizer", "", _truncate(state.get("raw_reviews")),
         )
         prompt = skill.build_llm_context(preprocessed, rag_context, memory_context)
-        llm_output = call_llm(prompt)
+        with llm_call("review_synthesizer"):
+            llm_output = call_llm(prompt)
 
     result = skill.postprocess(preprocessed, llm_output)
     return {"review_insights": result}
@@ -171,7 +173,8 @@ def multimodal_tagger_node(state: AEOState) -> dict:
         prompt = skill.build_llm_context(
             preprocessed, rag_context, memory_context, feedback=state.get("rejection_feedback"),
         )
-        llm_output = call_llm(prompt)
+        with llm_call("multimodal_tagger"):
+            llm_output = call_llm(prompt)
 
     result = skill.postprocess(preprocessed, llm_output)
     return {"multimodal_tags": result}
@@ -207,7 +210,8 @@ def gap_finder_node(state: AEOState) -> dict:
 
     # Round 1: coverage assessment (needs_llm is always True — see preprocess()).
     coverage_prompt = skill.build_llm_context(preprocessed, rag_context, memory_context)
-    coverage_output = call_llm(coverage_prompt)
+    with llm_call("gap_finder.coverage"):
+        coverage_output = call_llm(coverage_prompt)
     gaps = skill.postprocess(preprocessed, coverage_output)
 
     # Round 2: suggested-fill text, only for gaps severe enough to need one.
@@ -215,7 +219,8 @@ def gap_finder_node(state: AEOState) -> dict:
         gaps, rag_context, memory_context, state.get("raw_product_description", ""),
     )
     if fill_prompt:
-        fill_output = call_llm(fill_prompt)
+        with llm_call("gap_finder.fill"):
+            fill_output = call_llm(fill_prompt)
         gaps = skill.apply_fill_suggestions(gaps, fill_output)
 
     return {"semantic_gaps": gaps}
@@ -250,7 +255,8 @@ def schema_synthesis_node(state: AEOState) -> dict:
             preprocessed, schema_examples, rag_context, memory_context,
             feedback=state.get("rejection_feedback"),
         )
-        llm_output = call_llm(prompt)
+        with llm_call("schema_synthesis"):
+            llm_output = call_llm(prompt)
 
     result = skill.postprocess(preprocessed, llm_output or "")
     return {"generated_schema": result}

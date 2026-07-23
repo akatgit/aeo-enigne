@@ -52,7 +52,7 @@ from db import (
     update_batch_item,
 )
 from graph import build_default_pipeline, build_initial_state
-from graph.llm import call_llm
+from graph.llm import call_llm, llm_call
 from graph.timing import run_pipeline_with_timing
 from guardrails import build_source_summary, get_at_path, load_brand_voice_context, set_at_path
 from memory import get_correction_counts_by_date, retrieve_preferences, save_correction
@@ -487,7 +487,8 @@ def suggest_fix_endpoint(run_id: str, payload: SuggestFixRequest) -> dict:
         memory_context=retrieve_preferences("schema_synthesis", category, str(flagged_text)) or "(none yet)",
     )
 
-    suggestion = call_llm(prompt)
+    with llm_call("suggest_fix"):
+        suggestion = call_llm(prompt)
     suggested = suggestion.strip() if isinstance(suggestion, str) and suggestion.strip() else None
     return {"suggested": suggested}
 

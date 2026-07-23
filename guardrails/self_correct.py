@@ -22,7 +22,7 @@ import re
 from typing import Optional
 
 from skills.review_synthesizer_skill import PII_PATTERNS
-from graph.llm import call_llm
+from graph.llm import call_llm, llm_call
 from prompts.templates import SELF_CORRECT_LLM
 
 from .deterministic import PROFANITY_DENYLIST, _load_legal_rules, _get_rule, _iter_text_fields
@@ -85,7 +85,8 @@ def run_llm_fix(schema: dict, remaining_violations: list[dict]) -> Optional[dict
         remaining_violations=json.dumps(remaining_violations, indent=2),
         schema=json.dumps(schema, indent=2),
     )
-    response = call_llm(prompt)
+    with llm_call("guardrails.self_correct"):
+        response = call_llm(prompt)
 
     if isinstance(response, dict) and response.get("@type"):
         return response

@@ -23,7 +23,7 @@ severity} shape as Pass 1's, via guardrails.deterministic's format.
 import json
 from pathlib import Path
 
-from graph.llm import call_llm
+from graph.llm import call_llm, llm_call
 from prompts.templates import LLM_JUDGE
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
@@ -74,7 +74,8 @@ def run_llm_judge(schema: dict, state: dict) -> list[dict]:
         taxonomy_context=load_brand_voice_context(),
     )
 
-    response = call_llm(prompt)
+    with llm_call("guardrails.llm_judge"):
+        response = call_llm(prompt)
     if not isinstance(response, dict):
         return []
 
