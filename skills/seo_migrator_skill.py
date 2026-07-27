@@ -15,12 +15,11 @@ decision.
 import json
 import logging
 import re
-from pathlib import Path
 from typing import Optional
 
-logger = logging.getLogger(__name__)
+from config.paths import TAXONOMY_PATH
 
-TAXONOMY_PATH = Path(__file__).resolve().parent.parent / "data" / "brand_taxonomy.json"
+logger = logging.getLogger(__name__)
 
 _CORE_FIELDS = ("name", "description", "category", "material", "color")
 

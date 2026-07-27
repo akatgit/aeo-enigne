@@ -2,8 +2,9 @@
 Multi-Modal Tagger tests — skills/multimodal_tagger_skill.py + graph/nodes.py::multimodal_tagger_node.
 
 preprocess() does zero parsing now (see the skill's module docstring) — it
-only gates on whether there's design copy to send the LLM at all. Tag
-discovery is entirely the LLM's job: it scans the full design copy itself
+only gates on whether there's design copy OR (as a fallback, when design
+copy is empty/absent) a product description to send the LLM at all. Tag
+discovery is entirely the LLM's job: it scans the full text itself
 (build_llm_context()'s tasks go clause by clause through the whole thing),
 so there's no code-computed candidate list to test at the preprocess layer
 anymore. TEST-001/TEST-008's *tag counts* are validated with a mocked LLM
@@ -20,15 +21,13 @@ test below demonstrates exactly that: a mock that includes "technical"
 alongside valid tags, showing it gets filtered while the valid ones don't.
 """
 import json
-from pathlib import Path
 
+from config.paths import TAXONOMY_PATH
 from skills import MultiModalTaggerSkill
 from graph import nodes as nodes_module
 from graph.nodes import multimodal_tagger_node
 
-TAXONOMY = json.loads(
-    (Path(__file__).resolve().parent.parent / "data" / "brand_taxonomy.json").read_text(encoding="utf-8")
-)
+TAXONOMY = json.loads(TAXONOMY_PATH.read_text(encoding="utf-8"))
 
 
 class TestPreprocessGating:
@@ -57,29 +56,40 @@ class TestPreprocessGating:
 
 
 class TestEmptyInputsNoCrash:
-    def test_test004_empty_design_copy_skips_llm(self, get_product):
-        """TEST-004: raw_design_copy is "" (product description is NOT empty,
-        but preprocess() only gates on design copy)."""
+    def test_test004_empty_design_copy_falls_back_to_description(self, get_product):
+        """TEST-004: raw_design_copy is "" but raw_product_description is
+        not empty — preprocess() falls back to analyzing the description
+        instead of skipping the LLM call entirely (a description alone
+        still carries real style/fit signal, and design copy is manual-only
+        so it's often just not filled in — see the skill's docstring)."""
         product = get_product("TEST-004")
         skill = MultiModalTaggerSkill()
 
         preprocessed = skill.preprocess(product["raw_design_copy"], product["raw_product_description"])
 
-        assert preprocessed == {"needs_llm": False}
+        assert preprocessed["needs_llm"] is True
+        assert preprocessed["source"] == "inferred_from_description"
+        assert preprocessed["design_copy"] == product["raw_product_description"]
         result = skill.postprocess(preprocessed, None)
         assert result == []
 
-    def test_test005_null_design_copy_skips_llm_no_crash(self, get_product):
+    def test_test005_null_design_copy_falls_back_to_description(self, get_product):
+        """TEST-005: raw_design_copy is None — same fallback as an empty
+        string, not just an empty-string special case."""
         product = get_product("TEST-005")
         skill = MultiModalTaggerSkill()
 
         preprocessed = skill.preprocess(product["raw_design_copy"], product["raw_product_description"])
 
-        assert preprocessed == {"needs_llm": False}
+        assert preprocessed["needs_llm"] is True
+        assert preprocessed["source"] == "inferred_from_description"
+        assert preprocessed["design_copy"] == product["raw_product_description"]
 
     def test_node_handles_missing_design_copy_key_no_crash(self):
-        """state.get('raw_design_copy') returns None if the key is absent
-        entirely — must not crash."""
+        """state.get('raw_design_copy') returns None and
+        state.get('raw_product_description', '') returns '' if both keys
+        are absent entirely — nothing to fall back to either, must not
+        crash."""
         result = multimodal_tagger_node({})
         assert result["multimodal_tags"] == []
 

@@ -30,11 +30,11 @@ For a fast one-command tour: `python demo.py`.
 ```
 aeo-engine/
 ├── data/                        # Content assets (RAG corpus + test data)
-│   ├── brand_taxonomy.json      # Brand vocabulary grounding
-│   ├── legal_compliance_matrix.json  # 18 guardrail rules
+│   ├── taxonomy/brand_taxonomy.json          # Brand vocabulary grounding
+│   ├── compliance/legal_compliance_matrix.json  # 18 guardrail rules
+│   ├── schemas/                 # 5 bootstrap JSON-LD examples
 │   ├── sample_products.json     # 3 synthetic test products with reviews
-│   ├── test_data_exhaustive.json # 10 TEST-* products covering edge cases
-│   └── seed_schemas/            # 5 bootstrap JSON-LD examples
+│   └── test_data_exhaustive.json # 10 TEST-* products covering edge cases
 ├── skills/                      # preprocess()/build_llm_context()/postprocess() per node
 ├── prompts/                     # Prompt templates for all nodes
 │   └── templates.py

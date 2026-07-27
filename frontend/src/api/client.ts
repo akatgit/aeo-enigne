@@ -4,11 +4,16 @@ import type {
   BatchCreateResponse,
   BatchProductInput,
   BatchResponse,
+  ClearPreferencesResponse,
+  JsonLdComparisonResponse,
   ProductListItem,
   ProductRunsResponse,
+  RebuildRagResponse,
+  ResetDbResponse,
   RerunRequest,
   RerunResponse,
   RunResponse,
+  ScrapeUrlResponse,
   SuggestFixRequest,
   SuggestFixResponse,
 } from './types'
@@ -43,6 +48,12 @@ async function parseErrorResponse(res: Response): Promise<ApiError> {
 
 export async function fetchRun(runId: string): Promise<RunResponse> {
   const res = await fetch(`/api/run/${encodeURIComponent(runId)}`)
+  if (!res.ok) throw await parseErrorResponse(res)
+  return res.json()
+}
+
+export async function fetchJsonLdComparison(runId: string): Promise<JsonLdComparisonResponse> {
+  const res = await fetch(`/api/run/${encodeURIComponent(runId)}/jsonld-comparison`)
   if (!res.ok) throw await parseErrorResponse(res)
   return res.json()
 }
@@ -111,8 +122,36 @@ export async function fetchBatch(batchId: string): Promise<BatchResponse> {
   return res.json()
 }
 
+export async function scrapeUrl(url: string): Promise<ScrapeUrlResponse> {
+  const res = await fetch('/api/scrape-url', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ url }),
+  })
+  if (!res.ok) throw await parseErrorResponse(res)
+  return res.json()
+}
+
 export async function fetchAnalytics(): Promise<AnalyticsResponse> {
   const res = await fetch('/api/analytics')
+  if (!res.ok) throw await parseErrorResponse(res)
+  return res.json()
+}
+
+export async function rebuildRag(): Promise<RebuildRagResponse> {
+  const res = await fetch('/api/admin/rag/rebuild', { method: 'POST' })
+  if (!res.ok) throw await parseErrorResponse(res)
+  return res.json()
+}
+
+export async function clearPreferences(): Promise<ClearPreferencesResponse> {
+  const res = await fetch('/api/admin/rag/clear-preferences', { method: 'POST' })
+  if (!res.ok) throw await parseErrorResponse(res)
+  return res.json()
+}
+
+export async function resetDb(): Promise<ResetDbResponse> {
+  const res = await fetch('/api/admin/db/reset', { method: 'POST' })
   if (!res.ok) throw await parseErrorResponse(res)
   return res.json()
 }

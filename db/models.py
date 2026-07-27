@@ -103,6 +103,14 @@ class Product(Base):
     raw_reviews = Column(Text)
     raw_design_copy = Column(Text)
     raw_product_desc = Column(Text)
+    # Populated only by the "Scrape URL" ingestion path (api/main.py's
+    # POST /api/scrape-url) — NULL for products entered by hand or via
+    # batch upload. existing_jsonld is whatever <script
+    # type="application/ld+json"> block (if any) was already on the source
+    # page, captured verbatim for a future feature comparing it against this
+    # engine's own generated_schema.jsonld; nothing reads it yet.
+    source_url = Column(Text)
+    existing_jsonld = Column(JSONVariant)
     created_at = Column(DateTime(timezone=True), default=_utcnow)
     updated_at = Column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
 

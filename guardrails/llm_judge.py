@@ -21,13 +21,10 @@ Violations come back in the same {check_type, field_path, description,
 severity} shape as Pass 1's, via guardrails.deterministic's format.
 """
 import json
-from pathlib import Path
 
+from config.paths import TAXONOMY_PATH as BRAND_TAXONOMY_PATH
 from graph.llm import call_llm, llm_call
 from prompts.templates import LLM_JUDGE
-
-DATA_DIR = Path(__file__).resolve().parent.parent / "data"
-BRAND_TAXONOMY_PATH = DATA_DIR / "brand_taxonomy.json"
 
 
 def load_brand_voice_context() -> str:

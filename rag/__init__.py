@@ -4,7 +4,10 @@ from .retriever import (
     LEGAL_COMPLIANCE_COLLECTION,
     APPROVED_SCHEMAS_COLLECTION,
     load_all,
+    rebuild_corpus,
     retrieve,
+    add_approved_schema,
+    get_by_ids,
     get_client,
     get_embedding_function,
 )
@@ -14,7 +17,10 @@ __all__ = [
     "LEGAL_COMPLIANCE_COLLECTION",
     "APPROVED_SCHEMAS_COLLECTION",
     "load_all",
+    "rebuild_corpus",
     "retrieve",
+    "add_approved_schema",
+    "get_by_ids",
     "get_client",
     "get_embedding_function",
 ]

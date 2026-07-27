@@ -7,16 +7,23 @@ const TAGS_TOOLTIP =
   '"heritage-inspired sneaker." Percentage shows how confidently the tag matches your copy.'
 
 export function AestheticTagsCard({ tags }: { tags: MultimodalTag[] }) {
+  const isInferredFromDescription = tags.length > 0 && tags[0].source === 'inferred_from_description'
+  const sourceLabel = isInferredFromDescription
+    ? 'AI-inferred from product description'
+    : 'AI-identified from design copy'
+
   return (
     <div className="insight-card">
       <div className="card-title">
         <i className="ti ti-tags" style={{ color: 'var(--purple)' }} />
         Aesthetic tags
         <InfoTooltip text={TAGS_TOOLTIP} />
-        <span style={{ fontWeight: 400, color: 'var(--text-3)' }}> &middot; AI-identified from design copy</span>
+        <span style={{ fontWeight: 400, color: 'var(--text-3)' }}> &middot; {sourceLabel}</span>
       </div>
       {tags.length === 0 ? (
-        <div className="tag-cloud-empty">No aesthetic tags identified — needs design copy and an LLM pass.</div>
+        <div className="tag-cloud-empty">
+          No aesthetic tags identified — needs design copy or a product description, and an LLM pass.
+        </div>
       ) : (
         <div className="tag-cloud">
           {tags.map((tag) => (

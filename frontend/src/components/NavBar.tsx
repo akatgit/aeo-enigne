@@ -1,9 +1,9 @@
 import { Link, useLocation } from 'react-router-dom'
 
-// Shell matching docs/AEO_UI_Prototype.html's <nav>, plus History and
-// Analytics tabs (not in the original 3-screen design spec) — both always
-// enabled, since they're global views independent of any one run, not tied
-// to a specific pipeline execution. Ingest is always a real link now that
+// Shell matching docs/AEO_UI_Prototype.html's <nav>, plus History, Analytics,
+// and Admin tabs (not in the original 3-screen design spec) — all always
+// enabled, since they're global views/actions independent of any one run,
+// not tied to a specific pipeline execution. Ingest is always a real link now that
 // the Ingestion Console exists. Workbench/Control room need a runId to
 // link to; callers only pass one while the run is still undecided (status
 // "review"/"processing") — once approved/rejected they pass undefined so
@@ -50,6 +50,9 @@ export function NavBar({ runId }: { runId?: string }) {
         </Link>
         <Link className={`nav-tab${isActive('/analytics') ? ' active' : ''}`} to="/analytics">
           <i className="ti ti-chart-bar" /> Analytics
+        </Link>
+        <Link className={`nav-tab${isActive('/admin') ? ' active' : ''}`} to="/admin">
+          <i className="ti ti-settings" /> Admin
         </Link>
       </div>
       <div className="nav-user">

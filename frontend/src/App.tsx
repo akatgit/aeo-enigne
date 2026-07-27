@@ -1,4 +1,5 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
+import { AdminScreen } from './screens/AdminScreen'
 import { AnalyticsScreen } from './screens/AnalyticsScreen'
 import { ControlRoomScreen } from './screens/ControlRoomScreen'
 import { HistoryDetailScreen } from './screens/HistoryDetailScreen'
@@ -17,6 +18,7 @@ function App() {
         <Route path="/history" element={<HistoryScreen />} />
         <Route path="/history/:productId" element={<HistoryDetailScreen />} />
         <Route path="/analytics" element={<AnalyticsScreen />} />
+        <Route path="/admin" element={<AdminScreen />} />
         <Route path="*" element={<div className="state-message">Not found.</div>} />
       </Routes>
     </div>

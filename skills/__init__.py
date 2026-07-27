@@ -10,6 +10,8 @@ from .review_synthesizer_skill import ReviewSynthesizerSkill
 from .gap_finder_skill import GapFinderSkill
 from .schema_synthesis_skill import SchemaSynthesisSkill
 from .multimodal_tagger_skill import MultiModalTaggerSkill
+from .scrape_url_skill import ScrapeUrlSkill
+from .jsonld_diff_skill import JsonLdDiffSkill
 
 __all__ = [
     "SEOMigratorSkill",
@@ -17,4 +19,6 @@ __all__ = [
     "GapFinderSkill",
     "SchemaSynthesisSkill",
     "MultiModalTaggerSkill",
+    "ScrapeUrlSkill",
+    "JsonLdDiffSkill",
 ]

@@ -22,14 +22,22 @@ const EMPTY_FORM: BatchProductInput = {
   raw_reviews: '',
 }
 
+interface SingleProductFormProps {
+  // Pre-fills the form from the Ingestion Console's "Scrape URL" tab
+  // (ScrapeUrlForm renders this component directly, passing its fetch
+  // result) — distinct from the router-state `prefill` below, which is how
+  // History's "Edit & reprocess" pre-fills this same form via navigation.
+  initialValues?: BatchProductInput
+}
+
 // A single product is submitted as a batch of one (POST /api/batch) rather
 // than a separate /api/ingest endpoint — the batch API already does
 // everything a single-product submission needs, and this keeps the backend
 // surface to exactly the two endpoints this feature added.
-export function SingleProductForm() {
+export function SingleProductForm({ initialValues }: SingleProductFormProps = {}) {
   const location = useLocation()
   const prefill = (location.state as { prefill?: BatchProductInput } | null)?.prefill
-  const [form, setForm] = useState<BatchProductInput>(prefill ?? EMPTY_FORM)
+  const [form, setForm] = useState<BatchProductInput>(initialValues ?? prefill ?? EMPTY_FORM)
   const [batchId, setBatchId] = useState<string | null>(null)
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [elapsed, setElapsed] = useState(0)

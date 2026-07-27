@@ -31,14 +31,11 @@ It also skips LC-016 (llm_judge_only — Pass 2's job), LC-017 (schema_validatio
 """
 import json
 import re
-from pathlib import Path
 from typing import Iterator, Optional
 
+from config.paths import COMPLIANCE_MATRIX_PATH as LEGAL_MATRIX_PATH
 from skills.review_synthesizer_skill import PII_PATTERNS, NEGATIVE_WORDS
 from skills.schema_synthesis_skill import SchemaSynthesisSkill
-
-DATA_DIR = Path(__file__).resolve().parent.parent / "data"
-LEGAL_MATRIX_PATH = DATA_DIR / "legal_compliance_matrix.json"
 
 # LC-005's own "patterns" field is a placeholder, not a real word list — this is
 # the actual denylist used at runtime. Deliberately small and explicit rather

@@ -3,6 +3,10 @@ AEO Content Enrichment Engine — FastAPI app.
 
 API surface backing the React frontend (frontend/):
     - GET  /api/run/{run_id}                 — a single pipeline run (Workbench screen)
+    - GET  /api/run/{run_id}/jsonld-comparison — on-demand structural diff + short LLM
+                                                explanation vs. the product's existing
+                                                on-page JSON-LD (Workbench screen, only
+                                                for products ingested via URL scraping)
     - POST /api/approve/{run_id}             — human decision on a run (Control Room screen)
     - POST /api/run/{run_id}/suggest-fix     — on-demand AI fix suggestion for one
                                                 violation (Control Room's "Fix with AI")
@@ -16,8 +20,21 @@ API surface backing the React frontend (frontend/):
     - GET  /api/batch/{batch_id}  — poll a batch's progress, including the
                                      per-product skill-time-vs-LLM-time split
                                      (Ingestion Console's Batch Upload tab)
+    - POST /api/scrape-url        — fetch a product page and LLM-extract the
+                                     same raw ingestion inputs a merchandiser
+                                     would type by hand (Ingestion Console's
+                                     Scrape URL tab); a pre-fill step only,
+                                     it does not touch the pipeline itself
     - GET  /api/analytics         — aggregate stats across every run/batch
                                      (Analytics screen)
+    - POST /api/admin/rag/rebuild            — wipe + rebuild the RAG corpora
+                                                (brand_taxonomy/legal_compliance/
+                                                approved_schemas) from data/ files
+    - POST /api/admin/rag/clear-preferences  — wipe the correction/memory
+                                                collection (irreversible)
+    - POST /api/admin/db/reset               — wipe all product/run/approval/
+                                                batch rows (irreversible)
+                                                (Admin screen)
 
 Batch processing runs in a background task (FastAPI's BackgroundTasks,
 Starlette's threadpool under the hood) rather than blocking the POST
@@ -30,13 +47,16 @@ Run locally with: uvicorn api.main:app --reload --port 8000
 import copy
 import json
 import logging
+import re
 from contextlib import asynccontextmanager
-from pathlib import Path
+from urllib.parse import urlparse
 
+import requests
 from fastapi import BackgroundTasks, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
+from config.paths import COMPLIANCE_MATRIX_PATH as LEGAL_MATRIX_PATH
 from db import (
     create_batch,
     get_analytics,
@@ -47,6 +67,7 @@ from db import (
     get_run,
     get_run_history,
     init_db,
+    reset_all_data,
     save_approval,
     save_product,
     update_batch_item,
@@ -55,14 +76,16 @@ from graph import build_default_pipeline, build_initial_state
 from graph.llm import call_llm, llm_call
 from graph.timing import run_pipeline_with_timing
 from guardrails import build_source_summary, get_at_path, load_brand_voice_context, set_at_path
-from memory import get_correction_counts_by_date, retrieve_preferences, save_correction
+from memory import clear_preferences, get_correction_counts_by_date, retrieve_preferences, save_correction
 from prompts.templates import SUGGEST_FIELD_FIX
+from rag import add_approved_schema, rebuild_corpus
+from skills.jsonld_diff_skill import JsonLdDiffSkill
 from skills.schema_synthesis_skill import SchemaSynthesisSkill
+from skills.scrape_url_skill import ScrapeUrlSkill
+
+from api.scrape_fetch import fetch_html
 
 logger = logging.getLogger(__name__)
-
-DATA_DIR = Path(__file__).resolve().parent.parent / "data"
-LEGAL_MATRIX_PATH = DATA_DIR / "legal_compliance_matrix.json"
 
 
 @asynccontextmanager
@@ -181,6 +204,43 @@ def get_run_endpoint(run_id: str) -> dict:
     return run
 
 
+@app.get("/api/run/{run_id}/jsonld-comparison")
+def jsonld_comparison_endpoint(run_id: str) -> dict:
+    """On-demand structural diff + short LLM explanation comparing a
+    product's existing on-page JSON-LD (captured at "Scrape URL" ingestion
+    time — see skills/scrape_url_skill.py) against this run's own generated
+    JSON-LD (skills/jsonld_diff_skill.py does the actual comparison). Only
+    meaningful for products ingested via URL scraping — see
+    Product.existing_jsonld's docstring (db/models.py). 404 if the run
+    doesn't exist, or if this product has no existing_jsonld to compare
+    against at all (nothing to show, not an error). Computed fresh on every
+    call, not persisted or cached — same on-demand philosophy as POST
+    /api/run/{run_id}/suggest-fix, not something baked into every
+    GET /api/run/{run_id} poll (which would otherwise trigger a fresh LLM
+    call on every Workbench refresh)."""
+    run = get_run(run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail=f"No enrichment run found for run_id={run_id!r}.")
+
+    existing_jsonld = run.get("existing_jsonld")
+    if not existing_jsonld:
+        raise HTTPException(
+            status_code=404,
+            detail=f"No existing JSON-LD captured for product_id={run['product_id']!r}; nothing to compare.",
+        )
+
+    skill = JsonLdDiffSkill()
+    generated_jsonld = (run.get("generated_schema") or {}).get("jsonld") or {}
+    preprocessed = skill.preprocess(existing_jsonld, generated_jsonld)
+
+    llm_output = None
+    if preprocessed["needs_llm"]:
+        with llm_call("jsonld_diff"):
+            llm_output = call_llm(skill.build_llm_context(preprocessed))
+
+    return skill.postprocess(preprocessed, llm_output)
+
+
 # ═══════════════════════════════════════════════════════
 # Approval (Control Room)
 # ═══════════════════════════════════════════════════════
@@ -224,7 +284,13 @@ def approve_run_endpoint(run_id: str, payload: ApproveRequest) -> dict:
     produced the schema being corrected) so future schema_synthesis runs for
     the same category retrieve it as a few-shot example — see
     memory/preference_store.py's retrieve_preferences and
-    graph/nodes.py's schema_synthesis_node. Also processes inferred_decisions
+    graph/nodes.py's schema_synthesis_node. On "approved"/"override" (never
+    "rejected"), also adds the final approved_jsonld to the RAG
+    approved_schemas collection (rag.add_approved_schema) — the corpus
+    otherwise never grows past its 5 static seed_schemas/*.json examples, so
+    schema_synthesis_node's own retrieval would keep returning the same
+    handful of examples no matter how many real products get approved. Also
+    processes inferred_decisions
     — Control Room's AI-inferred content section (see _build_ai_inferred_fields):
     a "removed" property is stripped from approved_jsonld.additionalProperty
     entirely (better no care instructions than wrong ones); "edited" needs no
@@ -304,6 +370,18 @@ def approve_run_endpoint(run_id: str, payload: ApproveRequest) -> dict:
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    # Grows the approved_schemas RAG corpus beyond its 5 static seed
+    # examples — approved_jsonld is already the FINAL version (edits/removals
+    # applied, if any; identical to the original draft otherwise), so an
+    # override's corrected schema is what gets added, never the pre-edit
+    # draft. Never on "rejected". Best-effort (see add_approved_schema's own
+    # docstring) — a RAG-write failure must not turn a successful approval
+    # into an error response.
+    if payload.decision in ("approved", "override"):
+        add_approved_schema(
+            approved_jsonld, product_id=run["product_id"], category=category, brand=run.get("brand") or "",
+        )
 
     return get_run(run_id)
 
@@ -579,6 +657,91 @@ def get_batch_endpoint(batch_id: str) -> dict:
 
 
 # ═══════════════════════════════════════════════════════
+# Scrape URL (Ingestion Console's "Scrape URL" tab)
+# ═══════════════════════════════════════════════════════
+
+_SLUG_RE = re.compile(r"[^a-z0-9]+")
+
+
+def _slugify(text: str) -> str:
+    """"Alpine Trail Jacket" -> "ALPINE-TRAIL-JACKET". Used to auto-generate
+    an editable product_id from the scraped product name (or, failing that,
+    the URL's hostname) — never raises, empty input just yields ""."""
+    slug = _SLUG_RE.sub("-", text.strip().lower()).strip("-")
+    return slug.upper()[:60]
+
+
+class ScrapeUrlRequest(BaseModel):
+    url: str = Field(min_length=1)
+
+
+@app.post("/api/scrape-url")
+def scrape_url_endpoint(payload: ScrapeUrlRequest) -> dict:
+    """Pre-fill step for the Ingestion Console's "Scrape URL" tab: renders a
+    merchant product page in headless Chromium (api/scrape_fetch.py — a
+    plain HTTP GET alone returns a near-empty shell on SPA storefronts like
+    Myntra/Flipkart/Amazon.in, whose product details and reviews are
+    injected by client-side JS) and has the LLM extract the same raw inputs
+    a merchandiser would otherwise type by hand (see
+    skills/scrape_url_skill.py — every merchant site's markup is different,
+    so unlike existing_jsonld below, this can't be done with a fixed
+    parser). design copy is left blank (raw_design_copy=None) since it's
+    manual-only, not public-facing content a page would even contain.
+
+    Immediately creates a draft Product row keyed on an auto-generated,
+    editable slug-based product_id (falling back to the URL's hostname if
+    the LLM found no product name), so the merchandiser can review/edit the
+    pre-filled fields before submitting through the normal single-product
+    flow. If they change Product ID before submitting, save_product's
+    upsert-by-product_id means a second row is created — acceptable, no
+    cleanup needed.
+
+    400 (not 500) on any fetch failure — a bad/unreachable merchant URL is a
+    caller input error, not a server fault."""
+    try:
+        html = fetch_html(payload.url)
+    except requests.RequestException as exc:
+        raise HTTPException(status_code=400, detail=f"Failed to fetch URL: {exc}") from exc
+
+    skill = ScrapeUrlSkill()
+    preprocessed = skill.preprocess(html)
+
+    llm_output = None
+    if preprocessed["needs_llm"]:
+        with llm_call("scrape_url"):
+            llm_output = call_llm(skill.build_llm_context(preprocessed))
+
+    result = skill.postprocess(preprocessed, llm_output)
+
+    hostname = (urlparse(payload.url).hostname or "").removeprefix("www.")
+    brand = result["brand"] or hostname or "Unknown"
+    product_id = _slugify(result["product_name"]) or _slugify(hostname) or "SCRAPED-PRODUCT"
+
+    try:
+        save_product({
+            "product_id": product_id,
+            "brand": brand,
+            "raw_seo_meta": result["raw_seo_meta"],
+            "raw_reviews": result["raw_reviews"] or None,
+            "raw_design_copy": None,
+            "raw_product_desc": result["raw_product_description"],
+            "source_url": payload.url,
+            "existing_jsonld": result["existing_jsonld"],
+        })
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    return {
+        "product_id": product_id,
+        "brand": brand,
+        "raw_seo_meta": result["raw_seo_meta"],
+        "raw_design_copy": None,
+        "raw_product_description": result["raw_product_description"],
+        "raw_reviews": result["raw_reviews"] or None,
+    }
+
+
+# ═══════════════════════════════════════════════════════
 # Analytics
 # ═══════════════════════════════════════════════════════
 
@@ -594,3 +757,37 @@ def get_analytics_endpoint() -> dict:
     analytics = get_analytics()
     analytics["corrections_over_time"] = get_correction_counts_by_date()
     return analytics
+
+
+# ═══════════════════════════════════════════════════════
+# Admin (Admin screen's maintenance actions)
+# ═══════════════════════════════════════════════════════
+
+@app.post("/api/admin/rag/rebuild")
+def admin_rebuild_rag_endpoint() -> dict:
+    """Wipes and rebuilds the brand_taxonomy/legal_compliance/approved_schemas
+    RAG corpora from their data/ source files (rag.rebuild_corpus) — safe to
+    run any time, nothing here is user-entered, it's always fully
+    reconstructable. Returns chunk counts per collection."""
+    counts = rebuild_corpus()
+    return {"status": "rebuilt", "chunk_counts": counts}
+
+
+@app.post("/api/admin/rag/clear-preferences")
+def admin_clear_preferences_endpoint() -> dict:
+    """Wipes the ENTIRE correction/preference memory collection
+    (memory.clear_preferences) — irreversible, not derived from any static
+    file, unlike the RAG corpora above. A separate, more destructive action
+    the Admin screen gates behind its own explicit confirmation."""
+    clear_preferences()
+    return {"status": "cleared"}
+
+
+@app.post("/api/admin/db/reset")
+def admin_reset_db_endpoint() -> dict:
+    """Wipes all product/run/approval/batch rows (db.reset_all_data) — an
+    explicit, admin-only reset for a messy dev database. Never touches the
+    preferences collection (see the two RAG endpoints above for that).
+    Returns the row counts that were deleted."""
+    counts = reset_all_data()
+    return {"status": "reset", "deleted_counts": counts}

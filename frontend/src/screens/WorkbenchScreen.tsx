@@ -2,6 +2,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { EMPTY_REVIEW_INSIGHTS } from '../api/defaults'
 import { AestheticTagsCard } from '../components/AestheticTagsCard'
 import { InfoTooltip } from '../components/InfoTooltip'
+import { JsonLdComparisonCard } from '../components/JsonLdComparisonCard'
 import { JsonLdViewer } from '../components/JsonLdViewer'
 import { NavBar } from '../components/NavBar'
 import { ReviewInsightsCard } from '../components/ReviewInsightsCard'
@@ -84,6 +85,7 @@ export function WorkbenchScreen() {
           </div>
 
           <div className="wb-right">
+            {run.existing_jsonld && <JsonLdComparisonCard runId={run.run_id} />}
             <SemanticGapsCard gaps={run.semantic_gaps ?? []} />
             <ReviewInsightsCard insights={run.review_insights ?? EMPTY_REVIEW_INSIGHTS} />
             <AestheticTagsCard tags={run.multimodal_tags ?? []} />

@@ -1,0 +1,268 @@
+{
+  "version": "1.0",
+  "brand": "Marks & Spencer",
+  "brand_aliases": ["M&S", "Marks and Spencer", "M and S"],
+  "description": "Brand taxonomy for Marks & Spencer. Covers menswear, womenswear, kidswear, lingerie, home, and food. All generated content MUST use terminology from this document.",
+
+  "brand_voice": {
+    "tone": "Warm, confident, understated quality. Never flashy or trend-chasing. Emphasis on timeless style, trusted quality, and everyday luxury.",
+    "approved_phrases": [
+      "quality you can trust", "designed to last", "everyday luxury",
+      "effortless style", "thoughtfully made", "timeless wardrobe staple"
+    ],
+    "avoid_phrases": [
+      "cheap", "bargain", "budget", "fast fashion", "trendy",
+      "sexy", "hot", "slay", "fire", "drip", "basic",
+      "best in class", "world's finest", "unbeatable"
+    ]
+  },
+
+  "categories": {
+    "mens_tops": {
+      "subcategories": ["shirts", "casual shirts", "formal shirts", "polo shirts", "t-shirts", "rugby shirts", "henley shirts"],
+      "typical_attributes": ["collar_type", "sleeve_length", "fit_type", "fabric_type", "pattern", "cuff_style"]
+    },
+    "mens_knitwear": {
+      "subcategories": ["jumpers", "cardigans", "sweater vests", "roll necks", "crew necks", "v-necks"],
+      "typical_attributes": ["neckline", "knit_weight", "fabric_type", "fit_type"]
+    },
+    "mens_outerwear": {
+      "subcategories": ["jackets", "coats", "blazers", "gilets", "parkas", "rain jackets", "bomber jackets", "overcoats"],
+      "typical_attributes": ["waterproof_rating", "insulation_type", "weather_suitability", "closure_type", "lining"]
+    },
+    "mens_trousers": {
+      "subcategories": ["chinos", "formal trousers", "joggers", "cargo trousers", "linen trousers", "corduroy trousers"],
+      "typical_attributes": ["rise", "leg_shape", "stretch_level", "closure_type", "crease"]
+    },
+    "mens_jeans": {
+      "subcategories": ["slim fit jeans", "straight leg jeans", "relaxed fit jeans", "skinny jeans", "bootcut jeans"],
+      "typical_attributes": ["wash", "rise", "stretch_level", "leg_shape"]
+    },
+    "mens_shorts": {
+      "subcategories": ["chino shorts", "swim shorts", "jersey shorts", "cargo shorts", "linen shorts"],
+      "typical_attributes": ["length", "fit_type", "fabric_type"]
+    },
+    "mens_suits": {
+      "subcategories": ["two-piece suits", "three-piece suits", "suit jackets", "suit trousers", "waistcoats"],
+      "typical_attributes": ["fit_type", "lapel_style", "vent_style", "fabric_type", "occasion"]
+    },
+    "womens_tops": {
+      "subcategories": ["blouses", "t-shirts", "shirts", "tunics", "crop tops", "camisoles", "bodysuits"],
+      "typical_attributes": ["neckline", "sleeve_length", "fit_type", "fabric_type", "pattern"]
+    },
+    "womens_dresses": {
+      "subcategories": ["midi dresses", "maxi dresses", "mini dresses", "shirt dresses", "wrap dresses", "bodycon dresses", "shift dresses", "tea dresses"],
+      "typical_attributes": ["length", "neckline", "sleeve_type", "fit_type", "occasion"]
+    },
+    "womens_knitwear": {
+      "subcategories": ["jumpers", "cardigans", "knitted dresses", "ponchos", "roll necks"],
+      "typical_attributes": ["neckline", "knit_weight", "fabric_type", "fit_type"]
+    },
+    "womens_outerwear": {
+      "subcategories": ["coats", "jackets", "blazers", "gilets", "parkas", "trench coats", "puffer jackets"],
+      "typical_attributes": ["waterproof_rating", "insulation_type", "weather_suitability", "length"]
+    },
+    "womens_trousers": {
+      "subcategories": ["wide leg trousers", "slim trousers", "cigarette trousers", "culottes", "joggers", "palazzo trousers"],
+      "typical_attributes": ["rise", "leg_shape", "stretch_level", "closure_type"]
+    },
+    "womens_skirts": {
+      "subcategories": ["midi skirts", "mini skirts", "maxi skirts", "pleated skirts", "pencil skirts", "a-line skirts"],
+      "typical_attributes": ["length", "fit_type", "fabric_type", "waistband"]
+    },
+    "lingerie": {
+      "subcategories": ["bras", "knickers", "shapewear", "nightwear", "slips", "bodies"],
+      "typical_attributes": ["support_level", "coverage", "fabric_type", "wire_type"]
+    },
+    "footwear": {
+      "subcategories": ["boots", "trainers", "sandals", "loafers", "heels", "flats", "slippers", "brogues", "chelsea boots", "ankle boots"],
+      "typical_attributes": ["sole_type", "heel_height", "closure_type", "width_options"]
+    },
+    "accessories": {
+      "subcategories": ["bags", "scarves", "hats", "gloves", "belts", "wallets", "ties", "jewellery", "sunglasses"],
+      "typical_attributes": ["material", "size", "closure_type"]
+    },
+    "kidswear": {
+      "subcategories": ["school uniform", "casual", "formal", "sleepwear", "outerwear", "babywear"],
+      "typical_attributes": ["age_range", "fit_type", "fabric_type", "safety_features"]
+    },
+    "home_bedding": {
+      "subcategories": ["duvet covers", "pillowcases", "sheets", "throws", "bedspreads", "mattress protectors"],
+      "typical_attributes": ["thread_count", "fabric_type", "size", "pattern"]
+    },
+    "home_towels": {
+      "subcategories": ["bath towels", "hand towels", "bath sheets", "face cloths", "beach towels"],
+      "typical_attributes": ["gsm_weight", "fabric_type", "size"]
+    },
+    "home_kitchen": {
+      "subcategories": ["cookware", "tableware", "glassware", "utensils", "storage"],
+      "typical_attributes": ["material", "size", "dishwasher_safe", "oven_safe"]
+    },
+    "food_fresh": {
+      "subcategories": ["ready meals", "sandwiches", "salads", "meats", "fish", "fruit", "vegetables"],
+      "typical_attributes": ["dietary_info", "allergens", "calories", "shelf_life", "serving_size"]
+    },
+    "food_grocery": {
+      "subcategories": ["biscuits", "crisps", "confectionery", "preserves", "sauces", "oils", "pasta", "rice"],
+      "typical_attributes": ["ingredients", "allergens", "dietary_info", "shelf_life", "country_of_origin"]
+    },
+    "food_beverages": {
+      "subcategories": ["wine", "spirits", "beer", "soft drinks", "tea", "coffee", "juice"],
+      "typical_attributes": ["volume", "alcohol_content", "origin", "flavour_profile"]
+    }
+  },
+
+  "materials": {
+    "approved_terms": [
+      "pure cotton", "cotton rich", "cotton blend", "organic cotton",
+      "Supima cotton", "Egyptian cotton", "brushed cotton",
+      "pure linen", "linen blend", "linen rich",
+      "pure wool", "merino wool", "lambswool", "cashmere", "cashmere blend",
+      "pure silk", "silk blend",
+      "polyester", "recycled polyester", "polyester blend",
+      "viscose", "modal", "Tencel", "lyocell",
+      "nylon", "elastane", "Lycra",
+      "denim", "twill", "poplin", "chambray", "oxford cloth",
+      "jersey", "interlock", "piqué", "crepe", "chiffon", "satin",
+      "velvet", "corduroy", "fleece", "bouclé",
+      "leather", "suede", "faux leather", "faux suede",
+      "Stormwear", "Thermowarmth"
+    ],
+    "ms_proprietary_fabrics": {
+      "Stormwear": "M&S water-repellent technology",
+      "Thermowarmth": "M&S thermal insulation technology",
+      "Autograph": "M&S premium quality range",
+      "Goodmove": "M&S activewear/performance range"
+    },
+    "prohibited_terms_with_replacement": {
+      "cheap fabric": "[DO NOT USE — describe actual material]",
+      "polyester crap": "[DO NOT USE]",
+      "fake leather": "faux leather",
+      "fake suede": "faux suede",
+      "pleather": "faux leather",
+      "man-made": "synthetic blend"
+    }
+  },
+
+  "style_descriptors": {
+    "approved": [
+      "classic", "modern classic", "contemporary", "timeless",
+      "tailored", "relaxed", "relaxed fit", "regular fit", "slim fit",
+      "oversized", "boxy", "structured", "unstructured",
+      "smart casual", "elevated casual", "weekend ready",
+      "formal", "semi-formal", "office appropriate",
+      "minimalist", "understated", "refined", "polished",
+      "textured", "patterned", "printed", "plain",
+      "layering piece", "transitional", "versatile",
+      "lightweight", "midweight", "heavyweight",
+      "breathable", "insulated", "water-repellent",
+      "easy care", "non-iron", "machine washable",
+      "heritage-inspired", "Autograph quality"
+    ],
+    "avoid_with_reason": {
+      "cheap-looking": "Negative brand perception — M&S is about quality",
+      "basic": "Diminishes product value — use 'essential' or 'everyday'",
+      "generic": "Non-descriptive — use specific attributes",
+      "sexy": "Not aligned with M&S brand voice",
+      "trendy": "M&S is timeless, not trend-driven — use 'contemporary'",
+      "flattering": "Subjective body commentary — use 'designed to complement'",
+      "slimming": "Body-shaming adjacent — use 'streamlined' or 'tailored'",
+      "anti-ageing": "Not aligned with brand values",
+      "young": "Age-exclusive — describe the style, not the wearer"
+    }
+  },
+
+  "fit_terminology": {
+    "mens_fits": ["slim fit", "regular fit", "tailored fit", "relaxed fit", "skinny fit", "loose fit", "classic fit"],
+    "womens_fits": ["slim fit", "regular fit", "relaxed fit", "oversized", "fitted", "straight fit"],
+    "size_direction": ["runs small", "true to size", "runs large", "comes up small", "comes up large"],
+    "magnitude": ["half a size", "one size", "one to two sizes"],
+    "fit_descriptors": ["snug", "close-fitting", "relaxed", "roomy", "oversized", "generous"],
+    "body_context": [
+      "Designed for a range of body types",
+      "Accommodates layering underneath",
+      "Generous fit through the chest and shoulders",
+      "Tapered through the waist",
+      "Sits on the natural waist",
+      "Falls at mid-thigh",
+      "Hits at the ankle"
+    ]
+  },
+
+  "collar_types": [
+    "spread collar", "button-down collar", "cutaway collar",
+    "point collar", "notch neck", "grandad collar", "band collar",
+    "polo collar", "crew neck", "v-neck", "round neck",
+    "roll neck", "funnel neck", "shawl collar"
+  ],
+
+  "pattern_types": [
+    "plain", "self-design", "textured", "striped", "checked",
+    "gingham", "tartan", "floral", "paisley", "polka dot",
+    "geometric", "abstract", "animal print", "herringbone",
+    "houndstooth", "windowpane", "pinstripe", "micro-check"
+  ],
+
+  "occasion_contexts": [
+    "everyday wear", "office / smart casual", "formal / occasion",
+    "weekend", "holiday / travel", "date night",
+    "outdoor / walking", "sports / activewear", "loungewear",
+    "school run", "work from home", "wedding guest",
+    "job interview", "casual Friday"
+  ],
+
+  "weather_suitability": [
+    "rain", "light rain", "showers", "wind",
+    "cold (below 5°C)", "mild (5-18°C)", "warm (18-25°C)", "hot (above 25°C)",
+    "transitional (autumn/spring)", "layering for variable weather"
+  ],
+
+  "care_instructions_vocabulary": [
+    "machine wash at 30°C", "machine wash at 40°C",
+    "hand wash only", "dry clean only", "dry clean recommended",
+    "tumble dry low", "do not tumble dry", "line dry",
+    "iron on low heat", "iron on medium heat", "do not iron",
+    "do not bleach", "wash with similar colours",
+    "wash inside out", "remove promptly from machine",
+    "reshape while damp"
+  ],
+
+  "color_palette": {
+    "naming_convention": "Use M&S colour names. British spelling: 'colour'. Specific names preferred over generic.",
+    "approved_color_names": [
+      "White", "Soft White", "Cream", "Ivory", "Ecru",
+      "Black", "Charcoal", "Dark Charcoal", "Anthracite",
+      "Navy", "Dark Navy", "Midnight", "French Navy",
+      "Blue", "Pale Blue", "Chambray Blue", "Air Force Blue", "Cobalt", "Indigo",
+      "Grey", "Light Grey", "Medium Grey", "Dark Grey", "Silver Grey", "Marl Grey",
+      "Green", "Sage", "Olive", "Forest Green", "Khaki", "Teal",
+      "Red", "Burgundy", "Claret", "Rust", "Cranberry",
+      "Pink", "Pale Pink", "Dusty Pink", "Rose", "Blush",
+      "Brown", "Tan", "Camel", "Taupe", "Chocolate", "Mink",
+      "Yellow", "Mustard", "Ochre", "Lemon",
+      "Orange", "Burnt Orange", "Terracotta", "Coral",
+      "Purple", "Plum", "Aubergine", "Lilac", "Lavender"
+    ]
+  },
+
+  "ms_specific_ranges": {
+    "description": "M&S product lines/sub-brands that appear in product names",
+    "ranges": {
+      "Autograph": "Premium quality range — elevated fabrics, refined details",
+      "Blue Harbour": "Relaxed menswear — casual, comfortable, weekend ready",
+      "Goodmove": "Activewear/performance range — gym, running, yoga",
+      "Per Una": "Womenswear — distinctive prints, feminine details",
+      "Collection": "Trend-led pieces — contemporary, seasonal highlights",
+      "Essential": "Everyday basics — trusted quality, great value",
+      "Luxury": "Cashmere, silk, premium finishes",
+      "Sartorial": "Formal menswear — suits, dress shirts, ties"
+    }
+  },
+
+  "size_guides": {
+    "mens_shirts": "Collar size in inches: 14, 14.5, 15, 15.5, 16, 16.5, 17, 17.5, 18",
+    "mens_general": "XS, S, M, L, XL, 2XL, 3XL",
+    "womens_general": "6, 8, 10, 12, 14, 16, 18, 20, 22, 24",
+    "shoes": "UK sizing (UK 3-12)"
+  }
+}

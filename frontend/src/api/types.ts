@@ -59,11 +59,14 @@ export interface SemanticGap {
   filled?: boolean
 }
 
+// "source" is absent on tags from before this field existed (older stored
+// runs) — AestheticTagsCard.tsx treats that the same as "design_copy".
 export interface MultimodalTag {
   label: string
   category: string
   confidence: number
   source_phrase: string
+  source?: 'design_copy' | 'inferred_from_description'
 }
 
 export interface GeneratedSchema {
@@ -158,6 +161,11 @@ export interface RunResponse {
   product_name: string
   brand: string
   category: string | null
+  // Non-null only for products ingested via the "Scrape URL" tab (see
+  // Product.existing_jsonld's docstring, db/models.py) — gates whether the
+  // Workbench's JSON-LD comparison section (and its own fetch to GET
+  // /api/run/{run_id}/jsonld-comparison) renders at all.
+  existing_jsonld: Record<string, unknown> | null
   migrated_fields: MigratedFields | null
   review_insights: ReviewInsights | null
   multimodal_tags: MultimodalTag[] | null
@@ -295,6 +303,15 @@ export interface BatchCreateResponse {
   total_products: number
 }
 
+// Mirrors api/main.py's POST /api/scrape-url — Ingestion Console's "Scrape
+// URL" tab. Same shape as BatchProductInput so the response hands straight
+// into SingleProductForm's initialValues with no conversion.
+export interface ScrapeUrlRequest {
+  url: string
+}
+
+export type ScrapeUrlResponse = BatchProductInput
+
 export type BatchItemStatus = 'pending' | 'completed' | 'failed'
 
 export interface BatchItem {
@@ -349,4 +366,34 @@ export interface AnalyticsResponse {
   violations_by_date: ViolationsByDate[]
   timing_by_product: TimingByProduct[]
   corrections_over_time: CorrectionCountByDate[]
+}
+
+// Admin screen — mirrors api/main.py's three POST /api/admin/* endpoints.
+export interface RebuildRagResponse {
+  status: string
+  chunk_counts: Record<string, number>
+}
+
+export interface ClearPreferencesResponse {
+  status: string
+}
+
+export interface ResetDbResponse {
+  status: string
+  deleted_counts: Record<string, number>
+}
+
+// Mirrors api/main.py's GET /api/run/{run_id}/jsonld-comparison
+// (skills/jsonld_diff_skill.py's postprocess() output) — Workbench's
+// existing-vs-generated JSON-LD comparison section, only fetched when
+// RunResponse.existing_jsonld is non-null.
+export interface JsonLdComparisonResponse {
+  has_comparison: boolean
+  existing_property_count?: number
+  generated_property_count?: number
+  added_properties?: string[]
+  improved_properties?: string[]
+  unchanged_properties?: string[]
+  not_carried_over_properties?: string[]
+  explanation?: string
 }

@@ -18,6 +18,12 @@ CREATE TABLE products (
     raw_reviews         TEXT,
     raw_design_copy     TEXT,
     raw_product_desc    TEXT,
+    -- Populated only by the "Scrape URL" ingestion path — NULL for products
+    -- entered by hand or via batch upload. existing_jsonld is whatever
+    -- JSON-LD block was already on the source page, kept for a future
+    -- feature comparing it against this engine's own generated schema.
+    source_url          TEXT,
+    existing_jsonld     JSONB,
     created_at          TIMESTAMPTZ DEFAULT NOW(),
     updated_at          TIMESTAMPTZ DEFAULT NOW()
 );

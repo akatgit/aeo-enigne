@@ -15,9 +15,13 @@ docstring below for how each node picks its query_text/product_category.
 `retrieve` (RAG) wraps rag.retriever.retrieve — each call site passes the
 content actually being processed (design copy, reviews, product description,
 ...) as the semantic query, plus which corpus to search (brand_taxonomy or
-approved_schemas). Most skills' preprocess()/postprocess() pair is fully
-deterministic, so those nodes already produce complete, structured output
-even when the LLM is unavailable or unconfigured; only the LLM-authored
+approved_schemas). multimodal_tagger_node is the one exception: it fetches
+its taxonomy grounding via rag.get_by_ids (exact lookup by known chunk id,
+not similarity search) instead — see _TAGGER_VOCABULARY_CHUNK_IDS below for
+why a plain query-text similarity search isn't reliable for its fixed,
+always-the-same vocabulary need. Most skills' preprocess()/postprocess() pair
+is fully deterministic, so those nodes already produce complete, structured
+output even when the LLM is unavailable or unconfigured; only the LLM-authored
 fields (description prose, sizing guidance text, gap suggested_fill, etc.)
 stay empty in that case. Two exceptions are LLM-first by design: seo_migrator
 (field extraction from raw HTML — see skills/seo_migrator_skill.py) and
@@ -79,6 +83,7 @@ from skills import (
 from db import save_enrichment_run
 from memory import retrieve_preferences
 from rag import APPROVED_SCHEMAS_COLLECTION, BRAND_TAXONOMY_COLLECTION
+from rag import get_by_ids as _rag_get_by_ids
 from rag import retrieve as _rag_retrieve
 from .llm import call_llm, llm_call
 from .pipeline import AEOState, build_pipeline
@@ -155,6 +160,24 @@ def review_synthesizer_node(state: AEOState) -> dict:
     return {"review_insights": result}
 
 
+# Matches skills/multimodal_tagger_skill.py's _VOCABULARY_SOURCES topic keys
+# exactly (style_descriptors, occasion_contexts, color_palette,
+# fit_terminology) — chunk_brand_taxonomy() (rag/retriever.py) gives each
+# one a stable "taxonomy-{topic_key}" id. Fetched directly by id (see
+# multimodal_tagger_node) rather than via retrieve()'s similarity search,
+# which doesn't reliably rank these specific vocabulary chunks above
+# unrelated ones (a "tops" category chunk, care-instruction phrases, ...)
+# for a plain design-copy/description query — confirmed: it silently
+# grounded the LLM on the wrong section of the taxonomy, so real tags
+# never survived postprocess()'s validation even though they should have.
+_TAGGER_VOCABULARY_CHUNK_IDS = [
+    "taxonomy-style_descriptors",
+    "taxonomy-occasion_contexts",
+    "taxonomy-color_palette",
+    "taxonomy-fit_terminology",
+]
+
+
 def multimodal_tagger_node(state: AEOState) -> dict:
     skill = MultiModalTaggerSkill()
 
@@ -165,7 +188,7 @@ def multimodal_tagger_node(state: AEOState) -> dict:
 
     llm_output = None
     if preprocessed["needs_llm"]:
-        rag_context = retrieve(_truncate(preprocessed["design_copy"]))
+        rag_context = "\n\n".join(_rag_get_by_ids(BRAND_TAXONOMY_COLLECTION, _TAGGER_VOCABULARY_CHUNK_IDS))
         # Parallel with seo_migrator (see module docstring) -> category unknown yet.
         memory_context = retrieve_preferences(
             "multimodal_tagger", "", _truncate(preprocessed["design_copy"]),

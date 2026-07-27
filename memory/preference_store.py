@@ -40,20 +40,21 @@ VALID_NODE_TYPES = {
 
 
 def _get_collection():
-    """Prefer client.get_collection() (no embedding_function arg) so an
-    existing collection keeps using whatever embedding function it was
-    actually created with — get_or_create_collection's conflict check
-    otherwise raises the moment settings.OPENAI_API_KEY starts looking real
-    after this collection was already built with Chroma's local default
-    (see rag/retriever.py's get_collection(), same fix for the same issue
+    """Always pass embedding_function explicitly to client.get_collection()
+    — chromadb 1.5.9 does NOT reconstruct whatever embedding function a
+    collection was actually created with when the argument is omitted; it
+    silently defaults to a 384-dim local default instead, which surfaces
+    only later as a dimension-mismatch error at actual query time (see
+    rag/retriever.py's get_collection(), same fix for the same issue
     against the brand_taxonomy/legal_compliance/approved_schemas corpora).
-    Only a genuinely new collection falls through to get_or_create_collection
-    with the settings-preferred embedding function."""
+    Passing the same settings-derived embedding_function on every call (get
+    or create) keeps creation and query consistent."""
     client = get_client()
+    embedding_function = get_embedding_function()
     try:
-        return client.get_collection(name=PREFERENCES_COLLECTION)
+        return client.get_collection(name=PREFERENCES_COLLECTION, embedding_function=embedding_function)
     except NotFoundError:
-        return client.get_or_create_collection(name=PREFERENCES_COLLECTION, embedding_function=get_embedding_function())
+        return client.get_or_create_collection(name=PREFERENCES_COLLECTION, embedding_function=embedding_function)
 
 
 def _build_where(node_type: str, product_category: str) -> dict:
@@ -188,3 +189,18 @@ def get_correction_counts_by_date() -> list[dict]:
         counts[date_key] = counts.get(date_key, 0) + 1
 
     return [{"date": date, "count": count} for date, count in sorted(counts.items())]
+
+
+def clear_preferences() -> None:
+    """Wipes the ENTIRE preferences/correction-memory collection — for the
+    Admin screen's "Clear correction memory" action. Unlike
+    rag.rebuild_corpus(), this is genuinely irreversible: preference rows
+    are accumulated merchandiser corrections, not derived from any static
+    file, so nothing can regenerate them afterward. A separate, more
+    destructive action on purpose — the admin screen must gate this behind
+    its own explicit confirmation, distinct from the RAG corpus rebuild."""
+    client = get_client()
+    try:
+        client.delete_collection(name=PREFERENCES_COLLECTION)
+    except NotFoundError:
+        pass

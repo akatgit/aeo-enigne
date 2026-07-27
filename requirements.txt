@@ -33,6 +33,10 @@ regex>=2024.0.0                   # Advanced regex for PII patterns
 fastapi>=0.115.0                  # REST API for UI
 uvicorn>=0.30.0                   # ASGI server
 python-dotenv>=1.0.0              # Environment variable loading
+requests>=2.31.0                  # Outbound fetch for the "Scrape URL" ingestion path (fallback)
+playwright>=1.40.0                # Headless Chromium render for JS-heavy (SPA) product pages
+                                   # after installing, also run: playwright install chromium
+beautifulsoup4>=4.12.0            # Reduces a rendered page to head tags + plain body text before the LLM call
 
 # ── Dev tools ──
 pytest>=8.0.0

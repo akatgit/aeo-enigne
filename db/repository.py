@@ -24,7 +24,7 @@ from collections import Counter
 from datetime import datetime, timezone
 from typing import Optional
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 
 from .models import Approval, Batch, BatchItem, EnrichmentRun, Product, get_session
 
@@ -33,6 +33,7 @@ logger = logging.getLogger(__name__)
 _PRODUCT_FIELDS = (
     "sku", "brand", "category",
     "raw_seo_meta", "raw_reviews", "raw_design_copy", "raw_product_desc",
+    "source_url", "existing_jsonld",
 )
 
 _VALID_DECISIONS = {"approved", "rejected", "override"}
@@ -230,7 +231,12 @@ def get_run(run_id: str) -> Optional[dict]:
     Includes latest_approval (None if never decided) so the Control Room's
     approved/rejected in-place views stay correct across a page refresh —
     "Approved by X at T, N corrections applied" and the saved rejection
-    reason both come from here, not just the moment-of-decision response."""
+    reason both come from here, not just the moment-of-decision response.
+
+    Includes existing_jsonld (None unless this product was ingested via the
+    "Scrape URL" tab — see Product.existing_jsonld's docstring, db/models.py)
+    so the Workbench can decide whether to show the JSON-LD comparison
+    section at all; the section has nothing to compare against otherwise."""
     parsed_id = _parse_uuid(run_id)
     if parsed_id is None:
         return None
@@ -251,6 +257,7 @@ def get_run(run_id: str) -> Optional[dict]:
             "product_name": (run.migrated_fields or {}).get("title", ""),
             "brand": product.brand,
             "category": product.category,
+            "existing_jsonld": product.existing_jsonld,
             "migrated_fields": run.migrated_fields,
             "review_insights": run.review_insights,
             "multimodal_tags": run.multimodal_tags,
@@ -634,3 +641,48 @@ def get_analytics() -> dict:
             for pid, skill, llm in reversed(timing_rows)
         ],
     }
+
+
+# ═══════════════════════════════════════════════════════
+# Admin (Admin screen's "reset all data" action)
+# ═══════════════════════════════════════════════════════
+
+def reset_all_data() -> dict:
+    """Wipe every product/run/approval/batch row — an explicit, admin-only
+    action for resetting a messy dev database back to empty. Deletes in
+    explicit dependency order (Approval -> EnrichmentRun -> Product,
+    BatchItem -> Batch) rather than relying on the schema's ON DELETE
+    CASCADE: that only fires if the database itself enforces foreign keys,
+    and SQLite (this project's local dev default) does NOT unless a
+    connection-level `PRAGMA foreign_keys=ON` is set, which nothing in this
+    codebase does — confirmed by testing this exact function against the
+    dev SQLite file, where a bulk delete(Product) alone left every
+    EnrichmentRun/Approval row orphaned but undeleted. A bulk delete() also
+    bypasses SQLAlchemy's own ORM-level cascade="all, delete-orphan" (that
+    only triggers via session.delete() on loaded objects, not a Core-style
+    bulk DELETE), so neither mechanism this schema defines actually applies
+    here — explicit ordered deletes are correct regardless of which
+    database backend or FK-enforcement setting is in effect. Never touches
+    `preferences`: that table is schema-parity only and nothing in this
+    codebase writes to it (the live preference/memory store is ChromaDB —
+    reset separately via rag.rebuild_corpus / memory.clear_preferences, not
+    this function). Returns the row counts that were deleted, for the
+    caller to report back — an explicit action like save_product, so this
+    raises normally rather than degrading silently on failure."""
+    with get_session() as session:
+        counts = {
+            "products": session.execute(select(func.count()).select_from(Product)).scalar() or 0,
+            "enrichment_runs": session.execute(select(func.count()).select_from(EnrichmentRun)).scalar() or 0,
+            "approvals": session.execute(select(func.count()).select_from(Approval)).scalar() or 0,
+            "batches": session.execute(select(func.count()).select_from(Batch)).scalar() or 0,
+            "batch_items": session.execute(select(func.count()).select_from(BatchItem)).scalar() or 0,
+        }
+
+        session.execute(delete(Approval))
+        session.execute(delete(EnrichmentRun))
+        session.execute(delete(Product))
+        session.execute(delete(BatchItem))
+        session.execute(delete(Batch))
+        session.commit()
+
+        return counts
